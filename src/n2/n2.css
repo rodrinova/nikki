@@ -588,3 +588,7 @@ a.lead:hover{text-decoration:underline;text-decoration-thickness:1px;text-underl
 .m-key .k-ex{display:inline-block;width:12px;height:9px;margin-right:6px;vertical-align:middle;background:repeating-linear-gradient(135deg,rgba(255,138,61,.6) 0 2px,transparent 2px 5px);border:1px dotted rgba(255,138,61,.9)}
 .natal-ideas li{grid-template-columns:minmax(0,1fr) auto auto}
 .natal-idea{background:none;border:0;color:inherit;text-align:left;padding:4px 0;min-width:0;overflow-wrap:anywhere}
+/* «Onde»: cada categoria é um botão que mostra só as despesas dela em «Movimentos». */
+button.crow{width:100%;background:none;border:0;border-top:1px solid rgba(255,255,255,.08);color:inherit;text-align:left;font:inherit;cursor:pointer}
+button.crow.on{background:rgba(255,255,255,.05);border-radius:12px;padding-left:10px;padding-right:10px}
+button.crow.on .crow-n{color:#FF8A3D}

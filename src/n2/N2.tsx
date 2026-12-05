@@ -243,7 +243,11 @@ export function N2Money({ bare }: { bare?: boolean } = {}) {
   const extras = useMemo(() => new Map(monthlySeries(spendRows.filter((e) => e.category !== INVEST && !!e.occasion_id), me?.id ?? '', todayStr(), 12).months.map((x) => [x.key, x.total])), [spendRows, me?.id]);
   const cats = m.dailyByCat.filter(([, v]) => v > 0).slice(0, 7);
   const fcast = m.current && !m.pace.fresh ? m.pace.forecast : 0;
-  const moves = expenses.rows.filter((e) => monthKey(e.spent_on) === key).sort((a, b) => (a.spent_on < b.spent_on ? 1 : -1));
+  // Tocar numa categoria do «Onde» mostra só as despesas dela (as do dia a dia, as que fazem o valor da linha).
+  const [catF, setCatF] = useState<string | null>(null);
+  useEffect(() => { setCatF(null); }, [key]);
+  const movesRef = useRef<HTMLDivElement>(null);
+  const moves = expenses.rows.filter((e) => monthKey(e.spent_on) === key && (!catF || (e.category === catF && !e.occasion_id))).sort((a, b) => (a.spent_on < b.spent_on ? 1 : -1));
   const pct = m.current ? (m.pace.fresh ? null : m.pace.pct) : m.normal ? Math.round((m.everyday / m.normal - 1) * 100) : null;
   const perDay = useMemo(() => {
     const d = Array.from({ length: daysInMonth(key) }, () => 0);
@@ -303,12 +307,13 @@ export function N2Money({ bare }: { bare?: boolean } = {}) {
           const nn = (catN[c] ?? 0) * (m.current && !m.pace.fresh ? m.pace.share : 1), d = nn ? v - nn : 0, over = nn > 0 && d > Math.max(nn * 0.1, 500_000);
           const tot = cats.reduce((t, [, x]) => t + x, 0);
           return (
-            <div key={c} className={`crow${over ? ' hot' : ''}`} style={{ ['--w' as string]: `${Math.max(2, (v / tot) * 100)}%`, ['--k' as string]: k }}>
+            <button type="button" key={c} className={`crow press${over ? ' hot' : ''}${catF === c ? ' on' : ''}`} aria-pressed={catF === c} aria-label={`${catLabel(c)}: ver só estas despesas`} style={{ ['--w' as string]: `${Math.max(2, (v / tot) * 100)}%`, ['--k' as string]: k }}
+              onClick={() => { const on = catF !== c; setCatF(on ? c : null); setN(50); if (on) setTimeout(() => movesRef.current?.scrollIntoView({ behavior: 'smooth', block: 'start' }), 60); }}>
               <span className="crow-n">{catLabel(c)}</span>
               <span className="crow-v">{eur(v, 0)} €</span>
               <span className="crow-bar"><i /></span>
               <span className="crow-d">{!nn ? 'sem normal ainda' : over ? `+${eur(d, 0)} € acima do normal` : d < -500_000 ? `${eur(-d, 0)} € abaixo do normal` : 'dentro do normal'}</span>
-            </div>
+            </button>
           );
         }) : <p className="note">—</p>}
       </section>
@@ -321,7 +326,10 @@ export function N2Money({ bare }: { bare?: boolean } = {}) {
 
       <GuideOnce k="dinheiro" />
       <Link to="/dinheiro" className="more press" style={{ alignSelf: 'center' }}>Todas as despesas, acertos e categorias</Link>
-      <Sec n="" t={`Movimentos`} aside={<span className="sec-k">{moves.length}</span>}>
+      <div ref={movesRef} />
+      <Sec n="" t={catF ? `Movimentos · ${catLabel(catF)}` : `Movimentos`} aside={catF
+        ? <button type="button" className="tb quiet press" onClick={() => setCatF(null)} aria-label="Ver todas as despesas">{moves.length} · todas ×</button>
+        : <span className="sec-k">{moves.length}</span>}>
         <table className="tbl mv">
           <tbody>{moves.slice(0, n).map((e) => (
             <tr key={e.id} className="press" style={{ cursor: 'pointer' }} onClick={() => open(<ExpenseDetail e={e} label={e.note || catLabel(e.category)} />)}>
