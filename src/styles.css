@@ -12,8 +12,8 @@
   --accent:#FF7A1F; --on-accent:#0B0B0B; --accent-soft:#2A1A0E;
   --r:#8EA6BD; --i:#D29B7A; --n:#8F8F8F; --p3:#94B096;
   /* Tamanhos de letra: crescem com o tamanho escolhido no iPhone (Definições → Acessibilidade → Texto maior);
-     o texto até 1,4×, os títulos e números grandes até 1,2× (para não partirem os ecrãs). */
-  --t-xl:clamp(52px, calc(52 / 17 * 1rem), 62px); --t-h:clamp(34px, calc(34 / 17 * 1rem), 41px); --t-n:clamp(28px, calc(28 / 17 * 1rem), 34px); --t-l:clamp(22px, calc(22 / 17 * 1rem), 29px); --t-m:clamp(17px, calc(17 / 17 * 1rem), 24px); --t-r:clamp(15px, calc(15 / 17 * 1rem), 21px); --t-s:clamp(13px, calc(13 / 17 * 1rem), 18px); --t-xs:clamp(12px, calc(12 / 17 * 1rem), 17px);
+     o texto até 2× (Apple: até 200 %), os subtítulos até 1,6× e os títulos e números grandes até 1,2×. */
+  --t-xl:clamp(52px, calc(52 / 17 * 1rem), 62px); --t-h:clamp(34px, calc(34 / 17 * 1rem), 41px); --t-n:clamp(28px, calc(28 / 17 * 1rem), 34px); --t-l:clamp(22px, calc(22 / 17 * 1rem), 35px); --t-m:clamp(17px, calc(17 / 17 * 1rem), 34px); --t-r:clamp(15px, calc(15 / 17 * 1rem), 30px); --t-s:clamp(13px, calc(13 / 17 * 1rem), 26px); --t-xs:clamp(12px, calc(12 / 17 * 1rem), 24px);
   --font:"Albert Sans","Helvetica Neue",Helvetica,Arial,sans-serif;
   --ease-out:cubic-bezier(0.23,1,0.32,1); --ease-drawer:cubic-bezier(0.32,0.72,0,1);
   --bar:68px;
