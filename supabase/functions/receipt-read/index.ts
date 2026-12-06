@@ -94,6 +94,8 @@ Deno.serve(async (req) => {
   const rows = (parsed.items ?? []).map(cleanLine).filter((l) => l !== null).slice(0, 120).map((l) => ({
     household_id: e.household_id, expense_id: e.id, bought_on: e.spent_on, receipt_ref: parsed.ref?.slice(0, 60) ?? null, ...l,
   }));
+  // Leitura vazia: não apaga o que lá estava (fica no registo o que veio, para perceber).
+  if (!rows.length) { console.error('fatura vazia', (out ?? '').slice(0, 800)); return json({ error: 'Não encontrei produtos nesta fatura.', items: 0 }, 422); }
   await admin.from('receipt_items').delete().eq('expense_id', e.id);
   if (rows.length) { const ins = await admin.from('receipt_items').insert(rows); if (ins.error) return json({ error: ins.error.message }, 500); }
   await admin.from('expenses').update({ receipt_read_at: new Date().toISOString() }).eq('id', e.id);
