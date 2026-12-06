@@ -1,6 +1,7 @@
 // Tarefas de uma vez (nikki.todos): para mim, para outra pessoa da casa (só os adultos da casa; o housekeeping tem as
 // tarefas das visitas) ou para quem puder, com dia e, se se quiser, hora. Quem recebe um pedido não é avisado: fica na
 // lista dela, na agenda e no resumo diário. Quem pediu é avisado quando a tarefa fica feita, é devolvida ou muda de dia.
+import { removeWithUndo } from '@/lib/undo';
 import { useRef, useState, type FormEvent } from 'react';
 import { supabase } from '@/lib/supabase';
 import { useSession } from '@/data/session';
@@ -74,9 +75,10 @@ export function TodoActSheet({ t }: { t: TodoRow }) {
     todos.reload(); close(); toast(msg, { ok: true });
   }
   async function remove() {
-    const { error } = await supabase.from('todos').delete().eq('id', t.id);
-    if (error) return toast(error.message);
-    todos.reload(); close(); toast('Apagada.', { ok: true });
+    const r = await removeWithUndo('todos', [t.id]);
+    if (typeof r === 'string') return toast(r);
+    todos.reload(); close();
+    toast('Apagada.', { ok: true, undo: async () => { const x = await r.restore(); todos.reload(); toast(x ?? 'Voltou.', x ? undefined : { ok: true }); } });
   }
   const whoTxt = !t.owner_id ? 'Quem puder' : t.owner_id === me?.id ? 'Tu' : name(t.owner_id);
   return (

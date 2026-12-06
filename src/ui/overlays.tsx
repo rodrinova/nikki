@@ -4,7 +4,7 @@ import { Icon } from './Icon';
 
 // Folhas (bottom sheets) e avisos (toasts), partilhados por toda a app.
 // Um aviso de algo gravado (ok) traz a cara da NIKKI a piscar o olho.
-interface Overlays { open: (node: ReactNode) => void; close: () => void; toast: (msg: string, o?: { ok?: boolean }) => void; isOpen: boolean; sheet: ReactNode }
+interface Overlays { open: (node: ReactNode) => void; close: () => void; toast: (msg: string, o?: { ok?: boolean; undo?: () => void }) => void; isOpen: boolean; sheet: ReactNode }
 const Ctx = createContext<Overlays | null>(null);
 export const useOverlays = () => {
   const c = useContext(Ctx);
@@ -14,14 +14,15 @@ export const useOverlays = () => {
 
 export function OverlayProvider({ children }: { children: ReactNode }) {
   const [sheet, setSheet] = useState<ReactNode>(null);
-  const [toasts, setToasts] = useState<{ id: number; msg: string; ok?: boolean }[]>([]);
+  const [toasts, setToasts] = useState<{ id: number; msg: string; ok?: boolean; undo?: () => void }[]>([]);
   const n = useRef(0);
   const close = useCallback(() => setSheet(null), []);
   const open = useCallback((node: ReactNode) => setSheet(node), []);
-  const toast = useCallback((msg: string, o?: { ok?: boolean }) => {
+  // Com «Desfazer», o aviso fica mais tempo (6 s) para dar tempo ao dedo.
+  const toast = useCallback((msg: string, o?: { ok?: boolean; undo?: () => void }) => {
     const id = ++n.current;
-    setToasts((t) => [...t.slice(-1), { id, msg, ok: o?.ok }]);
-    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), 2800);
+    setToasts((t) => [...t.slice(-1), { id, msg, ok: o?.ok, undo: o?.undo }]);
+    setTimeout(() => setToasts((t) => t.filter((x) => x.id !== id)), o?.undo ? 6000 : 2800);
   }, []);
 
   useEffect(() => {
@@ -35,7 +36,8 @@ export function OverlayProvider({ children }: { children: ReactNode }) {
     <Ctx.Provider value={{ open, close, toast, isOpen: !!sheet, sheet }}>
       {children}
       <div className="toast-root" role="status" aria-live="polite">
-        {toasts.map((t) => <div className="toast" key={t.id}>{t.ok && <Face h={14} mode="wink" />}<span>{t.msg}</span></div>)}
+        {toasts.map((t) => <div className="toast" key={t.id}>{t.ok && <Face h={14} mode="wink" />}<span>{t.msg}</span>
+          {t.undo && <button type="button" className="toast-undo press" onClick={() => { setToasts((x) => x.filter((y) => y.id !== t.id)); t.undo!(); }}>Desfazer</button>}</div>)}
       </div>
     </Ctx.Provider>
   );

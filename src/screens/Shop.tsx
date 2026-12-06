@@ -1,3 +1,4 @@
+import { removeWithUndo } from '@/lib/undo';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { Link } from 'react-router-dom';
 import { groceryReport } from '@/lib/grocery';
@@ -68,8 +69,9 @@ export function Shop() {
   async function clear() {
     const ids = done.map((i) => i.id);
     shop.setRows((r) => r.filter((x) => !x.done));
-    const { error } = await supabase.from('shopping_items').delete().in('id', ids);
-    if (error) { shop.reload(); toast(error.message); } else toast(`${ids.length} riscados limpos.`, { ok: true });
+    const r = await removeWithUndo('shopping_items', ids);
+    if (typeof r === 'string') { shop.reload(); toast(r); return; }
+    toast(`${ids.length} riscados limpos.`, { ok: true, undo: async () => { const e = await r.restore(); shop.reload(); toast(e ?? 'Voltaram à lista.', e ? undefined : { ok: true }); } });
   }
 
   // Sugestões: o que costumam comprar (pelas faturas lidas) e que já devia ter acabado, com a quantidade habitual.
