@@ -53,14 +53,19 @@ Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
   const ai = await claude(admin);
   if (!ai) return json({ error: 'A fatura ficou guardada. A leitura dos produtos começa quando a chave do Claude estiver posta.' }, 503);
+  // O servidor (pg_net, com o segredo das tarefas agendadas) pode pedir uma releitura sem sessão.
+  const cron = req.headers.get('x-cron-secret');
+  const server = !!cron && cron === (await admin.from('push_config').select('cron_secret').eq('id', true).maybeSingle()).data?.cron_secret;
   const jwt = (req.headers.get('authorization') ?? '').replace(/^Bearer /, '');
-  const uid = (await admin.auth.getUser(jwt)).data.user?.id;
-  if (!uid) return json({ error: 'sem sessão' }, 401);
+  const uid = server ? null : (await admin.auth.getUser(jwt)).data.user?.id;
+  if (!server && !uid) return json({ error: 'sem sessão' }, 401);
   const { expense_id } = await req.json().catch(() => ({}));
   const { data: e } = await admin.from('expenses').select('id, household_id, spent_on, receipt_path, paid_by, created_by, other_id').eq('id', expense_id).maybeSingle();
   if (!e || !e.receipt_path) return json({ error: 'despesa sem fatura' }, 404);
-  const { data: m } = await admin.from('memberships').select('role').eq('household_id', e.household_id).eq('profile_id', uid).maybeSingle();
-  if (!m || m.role === 'staff' || ![e.paid_by, e.created_by, e.other_id].includes(uid)) return json({ error: 'não autorizado' }, 403);
+  if (!server) {
+    const { data: m } = await admin.from('memberships').select('role').eq('household_id', e.household_id).eq('profile_id', uid).maybeSingle();
+    if (!m || m.role === 'staff' || ![e.paid_by, e.created_by, e.other_id].includes(uid)) return json({ error: 'não autorizado' }, 403);
+  }
   const file = await admin.storage.from('receipts').download(e.receipt_path);
   if (file.error || !file.data) return json({ error: 'não deu para abrir a fatura' }, 404);
   const mime = file.data.type || (e.receipt_path.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
