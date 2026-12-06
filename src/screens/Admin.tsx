@@ -86,35 +86,12 @@ function AdminInner() {
       {d && cur === 'pessoas' && <People people={d.people} onDone={load} />}
       {d && cur === 'casas' && <Houses houses={d.houses} />}
       {d && cur === 'tickets' && <Tickets tickets={d.tickets} onDone={load} set={(t) => setD({ ...d, tickets: d.tickets.map((x) => (x.id === t.id ? t : x)) })} />}
-      {d && cur === 'numeros' && <><Numbers k={d.kpis} /><GeminiKey /><ClaudeKey /></>}
+      {d && cur === 'numeros' && <><Numbers k={d.kpis} /><ClaudeKey /></>}
     </>
   );
 }
 
-/** A chave do Gemini (para ler as faturas do supermercado): cola-se aqui; fica fechada na base, só o servidor a lê. */
-function GeminiKey() {
-  const { toast } = useOverlays();
-  const [ready, setReady] = useState<boolean | null>(null);
-  const [k, setK] = useState('');
-  useEffect(() => { supabase.rpc('admin_gemini_ready').then(({ data }) => setReady(!!data)); }, []);
-  async function save() {
-    const { error } = await supabase.rpc('admin_set_gemini_key', { k: k.trim() });
-    if (error) return toast(error.message);
-    setK(''); setReady(!!k.trim()); toast(k.trim() ? 'Chave guardada. As faturas do supermercado já se leem.' : 'Chave tirada.', { ok: true });
-  }
-  return (
-    <section className="tile card" style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 16 }} aria-label="Leitura de faturas">
-      <span className="l" style={{ fontSize: 'var(--t-m)' }}>Leitura de faturas</span>
-      <span className="s">{ready === null ? 'A ver…' : ready ? 'Ligada (Gemini). Para trocar, cola outra chave.' : 'Desligada. Cola aqui a chave do Gemini: a do Google AI Studio (AIza…) ou a do Vertex AI (AQ.…).'}</span>
-      <div style={{ display: 'flex', gap: 8 }}>
-        <input className="field" style={{ flex: 1, minWidth: 0 }} value={k} onChange={(e) => setK(e.target.value)} placeholder="AIza…" autoComplete="off" aria-label="Chave do Gemini" />
-        <button type="button" className="tb press" onClick={save} disabled={!k.trim() && !ready}>{k.trim() ? 'Guardar' : 'Tirar'}</button>
-      </div>
-    </section>
-  );
-}
-
-/** A chave do Claude (para o Jarvis): cola-se aqui; fica fechada na base, só o servidor a lê. */
+/** A chave do Claude (Jarvis, leitura de faturas e conselhos do supermercado): cola-se aqui; fica fechada na base, só o servidor a lê. */
 function ClaudeKey() {
   const { toast } = useOverlays();
   const [ready, setReady] = useState<boolean | null>(null);
@@ -125,12 +102,12 @@ function ClaudeKey() {
     if (v && !v.startsWith('sk-ant-')) return toast('Isto não parece uma chave do Claude (começa por sk-ant-).');
     const { error } = await supabase.rpc('admin_set_anthropic_key', { k: v });
     if (error) return toast(error.message);
-    setK(''); setReady(!!v); toast(v ? 'Chave guardada. O Jarvis já tem cérebro.' : 'Chave tirada.', { ok: true });
+    setK(''); setReady(!!v); toast(v ? 'Chave guardada. As faturas já se leem.' : 'Chave tirada.', { ok: true });
   }
   return (
-    <section className="tile card" style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 16 }} aria-label="Jarvis">
-      <span className="l" style={{ fontSize: 'var(--t-m)' }}>Jarvis</span>
-      <span className="s">{ready === null ? 'A ver…' : ready ? 'Ligada (Claude). Para trocar, cola outra chave.' : 'Desligada. Cola aqui a chave do Claude (sk-ant-…), da consola da Anthropic.'}</span>
+    <section className="tile card" style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 16 }} aria-label="Claude">
+      <span className="l" style={{ fontSize: 'var(--t-m)' }}>Claude</span>
+      <span className="s">{ready === null ? 'A ver…' : ready ? 'Ligada. Lê as faturas e dá os conselhos do supermercado. Para trocar, cola outra chave.' : 'Desligada. Cola aqui a chave do Claude (sk-ant-…), da consola da Anthropic. Serve para ler as faturas e para os conselhos do supermercado.'}</span>
       <div style={{ display: 'flex', gap: 8 }}>
         <input className="field" type="password" style={{ flex: 1, minWidth: 0 }} value={k} onChange={(e) => setK(e.target.value)} placeholder="sk-ant-…" autoComplete="off" aria-label="Chave do Claude" />
         <button type="button" className="tb press" onClick={save} disabled={!k.trim() && !ready}>{k.trim() ? 'Guardar' : 'Tirar'}</button>

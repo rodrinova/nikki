@@ -1,20 +1,12 @@
-// Lê a fatura de uma despesa de supermercado com o Gemini e guarda cada linha como produto simples (nikki.receipt_items).
-// Chamada pela app (com a sessão) depois de anexar a fatura: { expense_id }. Precisa do segredo GEMINI_API_KEY
-// (aistudio.google.com → Get API key; o plano gratuito chega). A fatura nunca sai do bucket privado sem ser por aqui.
+// Lê a fatura de uma despesa de supermercado com o Claude e guarda cada linha como produto simples (nikki.receipt_items).
+// Chamada pela app (com a sessão) depois de anexar a fatura: { expense_id }. A chave do Claude fica em Administração → Números.
+// A fatura nunca sai do bucket privado sem ser por aqui.
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0';
+import { claude, MODEL, text, why } from '../_shared/claude.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { db: { schema: 'nikki' }, auth: { persistSession: false } });
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, apikey, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, 'content-type': 'application/json' } });
-// O gemini-2.5-flash já não está disponível para chaves novas (nov. 2026); o 3.5 Flash responde bem com a resposta em JSON.
-const MODEL = Deno.env.get('GEMINI_MODEL') ?? 'gemini-3.5-flash';
-/** O texto da resposta (sem as partes de raciocínio, que os modelos novos às vezes mandam à parte). */
-const answer = (out: any): string => ((out?.candidates?.[0]?.content?.parts ?? []) as { text?: string; thought?: boolean }[]).filter((p) => !p.thought && p.text).map((p) => p.text).join('');
-// A chave do Google AI Studio («AIza…») fala com a Gemini API; a do Vertex AI («AQ.…», modo express) com o Vertex.
-const endpoint = (key: string) => key.startsWith('AQ.')
-  ? `https://aiplatform.googleapis.com/v1/publishers/google/models/${MODEL}:generateContent?key=${key}`
-  : `https://generativelanguage.googleapis.com/v1beta/models/${MODEL}:generateContent?key=${key}`;
-
 const PROMPT = `És um leitor de talões de supermercado portugueses. Lê o talão e devolve só JSON.
 Para cada linha de produto (ignora totais, IVA, descontos gerais, sacos, cartão, pagamentos):
 - "raw": o texto da linha como está;
@@ -23,15 +15,17 @@ Para cada linha de produto (ignora totais, IVA, descontos gerais, sacos, cartão
 - "price": o valor pago pela linha, em euros.
 Junta também "date" (AAAA-MM-DD, se aparecer) e "total".`;
 const SCHEMA = {
-  type: 'OBJECT',
+  type: 'object',
   properties: {
-    date: { type: 'STRING', nullable: true }, total: { type: 'NUMBER', nullable: true },
-    items: { type: 'ARRAY', items: { type: 'OBJECT', properties: {
-      raw: { type: 'STRING' }, product: { type: 'STRING' }, qty: { type: 'NUMBER' }, unit: { type: 'STRING', enum: ['kg', 'l', 'un'] }, price: { type: 'NUMBER', nullable: true },
-    }, required: ['product', 'qty', 'unit'] } },
+    date: { type: ['string', 'null'] }, total: { type: ['number', 'null'] },
+    items: { type: 'array', items: { type: 'object', properties: {
+      raw: { type: 'string' }, product: { type: 'string' }, qty: { type: 'number' }, unit: { type: 'string', enum: ['kg', 'l', 'un'] }, price: { type: ['number', 'null'] },
+    }, required: ['raw', 'product', 'qty', 'unit', 'price'], additionalProperties: false } },
   },
-  required: ['items'],
+  required: ['date', 'total', 'items'],
+  additionalProperties: false,
 };
+const IMG = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
 
 function b64(buf: ArrayBuffer) {
   let s = ''; const b = new Uint8Array(buf);
@@ -41,9 +35,8 @@ function b64(buf: ArrayBuffer) {
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') return new Response(null, { headers: cors });
-  // A chave: o segredo GEMINI_API_KEY ou a posta na NIKKI (Administração → Números), em nikki.ai_config.
-  const key = Deno.env.get('GEMINI_API_KEY') ?? (await admin.from('ai_config').select('gemini_key').eq('id', true).maybeSingle()).data?.gemini_key;
-  if (!key) return json({ error: 'A fatura ficou guardada. A leitura dos produtos começa quando a chave do Gemini estiver posta.' }, 503);
+  const ai = await claude(admin);
+  if (!ai) return json({ error: 'A fatura ficou guardada. A leitura dos produtos começa quando a chave do Claude estiver posta.' }, 503);
   const jwt = (req.headers.get('authorization') ?? '').replace(/^Bearer /, '');
   const uid = (await admin.auth.getUser(jwt)).data.user?.id;
   if (!uid) return json({ error: 'sem sessão' }, 401);
@@ -55,17 +48,21 @@ Deno.serve(async (req) => {
   const file = await admin.storage.from('receipts').download(e.receipt_path);
   if (file.error || !file.data) return json({ error: 'não deu para abrir a fatura' }, 404);
   const mime = file.data.type || (e.receipt_path.endsWith('.pdf') ? 'application/pdf' : 'image/jpeg');
-  const r = await fetch(endpoint(key), {
-    method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({
-      contents: [{ role: 'user', parts: [{ text: PROMPT }, { inlineData: { mimeType: mime, data: b64(await file.data.arrayBuffer()) } }] }],
-      generationConfig: { responseMimeType: 'application/json', responseSchema: SCHEMA, temperature: 0 },
-    }),
-  });
-  if (!r.ok) { console.error('gemini', r.status, (await r.text()).slice(0, 500)); return json({ error: 'A fatura ficou guardada. A leitura dos produtos está em pausa do nosso lado: volta a tentar mais tarde em «Ler os produtos».' }, 503); }
-  const out = await r.json();
+  const data = b64(await file.data.arrayBuffer());
+  const doc = mime === 'application/pdf'
+    ? { type: 'document' as const, source: { type: 'base64' as const, media_type: 'application/pdf' as const, data } }
+    : { type: 'image' as const, source: { type: 'base64' as const, media_type: (IMG.includes(mime) ? mime : 'image/jpeg') as 'image/jpeg', data } };
+  let out: string | null;
+  try {
+    const r = await ai.messages.create({
+      model: MODEL, max_tokens: 16000,
+      output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
+      messages: [{ role: 'user', content: [doc, { type: 'text', text: PROMPT }] }],
+    });
+    out = text(r);
+  } catch (err) { const w = why(err); console.error('claude', w.msg); return json({ error: 'A fatura ficou guardada. A leitura dos produtos está em pausa do nosso lado: volta a tentar mais tarde em «Ler os produtos».' }, w.status); }
   let parsed: { items?: { raw?: string; product: string; qty: number; unit: string; price?: number | null }[] } = {};
-  try { parsed = JSON.parse(answer(out) || '{}'); } catch { return json({ error: 'não percebi a fatura' }, 422); }
+  try { parsed = JSON.parse(out || '{}'); } catch { return json({ error: 'não percebi a fatura' }, 422); }
   const rows = (parsed.items ?? []).filter((i) => i.product?.trim() && i.qty > 0 && ['kg', 'l', 'un'].includes(i.unit)).slice(0, 120).map((i) => ({
     household_id: e.household_id, expense_id: e.id, bought_on: e.spent_on, product: i.product.trim().slice(0, 60),
     qty: Math.round(i.qty * 1000) / 1000, unit: i.unit, price: i.price ?? null, raw: (i.raw ?? '').slice(0, 120) || null,
