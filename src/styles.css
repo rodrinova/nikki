@@ -1838,3 +1838,20 @@ body.n2x .update-pill b{color:#0B1017;font-weight:600}
 .lock p{margin:0;font-size:var(--t-m,18px)}
 .gr-period{margin:-4px 0 4px;line-height:1.45}
 .gr-pending{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:12px 14px}
+
+/* ───────────── Nikki: a conversa ───────────── */
+.nikki-talk{display:flex;flex-direction:column;gap:10px;padding-bottom:12px;min-height:40vh}
+.nikki-hello{display:flex;flex-direction:column;align-items:center;text-align:center;gap:10px;padding:24px 8px}
+.nikki-msg{max-width:86%;padding:12px 14px;border-radius:20px;line-height:1.45}
+.nikki-msg p{margin:0;white-space:pre-wrap}
+.nikki-msg.me{align-self:flex-end;background:var(--accent);color:var(--on-accent);border-bottom-right-radius:6px}
+.nikki-msg.her{align-self:flex-start;background:var(--tile-2);color:var(--ink);border-bottom-left-radius:6px}
+.nikki-msg.think{opacity:.75}
+.nikki-msg .dots{display:inline-flex;gap:3px;margin-left:6px}
+.nikki-msg .dots i{width:5px;height:5px;border-radius:50%;background:currentColor;animation:pulse 1.2s ease-in-out infinite}
+.nikki-msg .dots i:nth-child(2){animation-delay:.2s}.nikki-msg .dots i:nth-child(3){animation-delay:.4s}
+.nikki-plan{margin-top:10px;display:flex;flex-direction:column;gap:10px}
+.nikki-plan ul{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:4px;font-size:var(--t-s,14px)}
+.nikki-in{position:sticky;bottom:calc(env(safe-area-inset-bottom) + 92px);display:flex;flex-direction:column;gap:8px;padding-top:6px}
+.siri-steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px;font-size:var(--t-s,14px);line-height:1.45}
+.rcpt-lines .k{white-space:normal}

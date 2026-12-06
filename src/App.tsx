@@ -60,6 +60,7 @@ const HkLinkPage = later(() => import('@/screens/HkLink'), 'HkLinkPage');
 const JoinLinkPage = later(() => import('@/screens/JoinLink'), 'JoinLinkPage');
 // NIKKI 2 (protótipo à parte): só para quem administra a app e na demonstração.
 const MapScreen = later(() => import('@/screens/MapScreen'), 'MapScreen');
+const NikkiScreen = later(() => import('@/screens/Nikki'), 'NikkiScreen');
 const V3Search = later(() => import('@/v3/V3'), 'V3Search');
 const N2Home = later(() => import('@/n2/N2'), 'N2Home');
 const N2Time = later(() => import('@/n2/N2'), 'N2Time');
@@ -300,6 +301,7 @@ function Shell() {
           <Route path="/modulos" element={<Modules />} />
           <Route path="/melhorar" element={<Tickets />} />
           <Route path="/mapa" element={<MapScreen />} />
+          <Route path="/nikki" element={<NikkiScreen />} />
           <Route path="/procurar" element={<V3Search />} />
           <Route path="/v3/*" element={<Navigate to="/n2" replace />} />
           {appAdmin && <Route path="/admin" element={<Admin />} />}

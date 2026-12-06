@@ -1,3 +1,4 @@
+import { SiriSetup } from './Nikki';
 import { setSnow, snowOn } from '@/ui/Snow';
 import { canLock, disableLock, enableLock, lockOn } from '@/ui/Lock';
 import { festive } from '@/lib/xmas';
@@ -8,7 +9,6 @@ import { supabase } from '@/lib/supabase';
 import { useSession } from '@/data/session';
 import { useLive } from '@/data/live';
 import type { InviteRow } from '@/data/house';
-import { useAdminBadge } from '@/data/adminBadge';
 import { useOverlays } from '@/ui/overlays';
 import { Icon } from '@/ui/Icon';
 import { Top, Hint } from './Home';
@@ -194,7 +194,6 @@ export function People() {
 export function Profile() {
   const { part = '' } = useParams();
   const { me, appAdmin, reload } = useSession();
-  const adm = useAdminBadge();
   const { toast, open } = useOverlays();
   const [name, setName] = useState(me?.name ?? '');
   async function save(e: FormEvent) {
@@ -210,6 +209,7 @@ export function Profile() {
       <Devices />
       <div className="tile card rows">
         <button type="button" className="press" onClick={() => open(<ApplePaySheet />)}><span className="k">Apple Pay → NIKKI</span><span className="v"><Icon n="arrow" s={16} /></span></button>
+        <button type="button" className="press" onClick={() => open(<SiriSetup />)}><span className="k">Nikki na Siri<span className="s" style={{ display: 'block' }}>«Ei Siri, Nikki»: perguntar e registar por voz</span></span><span className="v"><Icon n="arrow" s={16} /></span></button>
       </div>
       <Speed />
     </>
@@ -224,7 +224,6 @@ export function Profile() {
         <button type="button" className="press" onClick={() => open(<AppInvite />)}><span className="k">Convidar para a NIKKI<span className="s" style={{ display: 'block' }}>Um QR para quem quer a NIKKI na casa dele</span></span><span className="v"><Icon n="arrow" s={16} /></span></button>
         <Link className="press" to="/historia"><span className="k">A história da NIKKI</span><span className="v"><Icon n="arrow" s={16} /></span></Link>
         {appAdmin && !DEMO && <button type="button" className="press" onClick={startDemo}><span className="k">Casa de demonstração<span className="s" style={{ display: 'block' }}>Tiago e Marta, com dados de exemplo. Só tu vês esta entrada.</span></span><span className="v"><Icon n="arrow" s={16} /></span></button>}
-        {appAdmin && <Link className="press" to="/admin"><span className="k">Administração da app</span><span className="v">{adm.pending + adm.novo > 0 && <span className="badge">{adm.pending + adm.novo}</span>}<Icon n="arrow" s={16} /></span></Link>}
       </div>
     </>
   );

@@ -86,8 +86,33 @@ function AdminInner() {
       {d && cur === 'pessoas' && <People people={d.people} onDone={load} />}
       {d && cur === 'casas' && <Houses houses={d.houses} />}
       {d && cur === 'tickets' && <Tickets tickets={d.tickets} onDone={load} set={(t) => setD({ ...d, tickets: d.tickets.map((x) => (x.id === t.id ? t : x)) })} />}
-      {d && cur === 'numeros' && <><Numbers k={d.kpis} /><ClaudeKey /></>}
+      {d && cur === 'numeros' && <><Numbers k={d.kpis} /><AiCost /><ClaudeKey /></>}
     </>
+  );
+}
+
+/** Quanto custa o Claude, por mês e por função (sem casas nem pessoas). */
+const FN_LABEL: Record<string, string> = { nikki: 'Nikki', faturas: 'Leitura de faturas', conselhos: 'Conselhos do supermercado' };
+function AiCost() {
+  const [rows, setRows] = useState<{ month: string; fn: string; calls: number; tokens: number; cost_usd: number }[] | null>(null);
+  useEffect(() => { supabase.rpc('admin_ai_usage').then(({ data }) => setRows((data ?? []) as never)); }, []);
+  const months = [...new Set((rows ?? []).map((r) => r.month))];
+  const usd = (n: number) => `${Number(n).toFixed(Number(n) < 1 ? 3 : 2).replace('.', ',')} $`;
+  const mName = (m: string) => new Date(`${m}-15T12:00:00`).toLocaleDateString('pt-PT', { month: 'long', year: 'numeric' });
+  return (
+    <section className="tile card" style={{ display: 'flex', flexDirection: 'column', gap: 10, padding: 16 }} aria-label="Custo do Claude">
+      <span className="l" style={{ fontSize: 'var(--t-m)' }}>Custo do Claude</span>
+      {rows === null ? <span className="s">A ver…</span> : !rows.length ? <span className="s">Ainda nada gasto. O primeiro cêntimo aparece aqui.</span> : months.map((m) => {
+        const rs = rows.filter((r) => r.month === m), tot = rs.reduce((a, r) => a + Number(r.cost_usd), 0);
+        return (
+          <div key={m} className="rows" style={{ display: 'flex', flexDirection: 'column', gap: 4 }}>
+            <div style={{ display: 'flex', justifyContent: 'space-between' }}><span className="k" style={{ textTransform: 'capitalize' }}>{mName(m)}</span><span className="v">{usd(tot)}</span></div>
+            {rs.map((r) => <div key={r.fn} className="s" style={{ display: 'flex', justifyContent: 'space-between' }}><span>{FN_LABEL[r.fn] ?? r.fn} · {r.calls} {r.calls === 1 ? 'pedido' : 'pedidos'}</span><span>{usd(r.cost_usd)}</span></div>)}
+          </div>
+        );
+      })}
+      <span className="s">Em dólares, pelos preços da Anthropic. A fatura certa está na consola da Anthropic.</span>
+    </section>
   );
 }
 
