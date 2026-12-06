@@ -2401,3 +2401,86 @@ do $do$ begin
     perform cron.schedule('nikki-chats-10d', '17 3 * * *', $c$delete from nikki.nikki_chats where updated_at < now() - interval '10 days'; delete from nikki.nikki_plans where created_at < now() - interval '10 days';$c$);
   end if;
 end $do$;
+
+-- ───────────────────────── Administração: uso das casas (só totais) ─────────────────────────
+-- Aberturas da app: um contador por casa e por dia, sem quem abriu nem o quê. A administração vê só totais:
+-- casas ativas por semana (com pelo menos um registo), aberturas por casa e por dia, e módulos mais e menos usados.
+create table if not exists nikki.app_opens (
+  day date not null,
+  household_id uuid not null references nikki.households (id) on delete cascade,
+  n integer not null default 0,
+  primary key (day, household_id)
+);
+alter table nikki.app_opens enable row level security;
+grant all on nikki.app_opens to service_role;
+create or replace function nikki.app_open(h uuid) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  if not nikki.is_member(h) or nikki.is_staff(h) then return; end if;
+  insert into nikki.app_opens (day, household_id, n) values ((now() at time zone 'Europe/Lisbon')::date, h, 1)
+    on conflict (day, household_id) do update set n = nikki.app_opens.n + 1;
+end $$;
+revoke execute on function nikki.app_open(uuid) from public, anon;
+grant execute on function nikki.app_open(uuid) to authenticated;
+
+create or replace function nikki.admin_usage() returns jsonb
+language plpgsql stable security definer set search_path = '' as $$
+declare weeks jsonb; mods jsonb; houses int;
+begin
+  perform nikki.admin_check();
+  select count(*) into houses from nikki.households;
+  with acts as (
+    select household_id, created_at from nikki.expenses union all
+    select household_id, created_at from nikki.events union all
+    select household_id, created_at from nikki.todos union all
+    select household_id, created_at from nikki.shopping_items union all
+    select household_id, created_at from nikki.car_logs union all
+    select household_id, created_at from nikki.bill_payments union all
+    select household_id, created_at from nikki.hk_log union all
+    select household_id, created_at from nikki.occasions union all
+    select household_id, created_at from nikki.goals union all
+    select household_id, created_at from nikki.asset_snapshots union all
+    select m.household_id, g.created_at from nikki.gym_assessments g join nikki.memberships m on m.profile_id = g.profile_id and m.role <> 'staff' union all
+    select household_id, created_at from nikki.xmas_gifts union all
+    select household_id, created_at from nikki.nikki_chats
+  ), w as (
+    select generate_series(date_trunc('week', (now() at time zone 'Europe/Lisbon')::date) - interval '11 weeks',
+                           date_trunc('week', (now() at time zone 'Europe/Lisbon')::date), interval '1 week')::date as wk
+  )
+  select jsonb_agg(jsonb_build_object(
+    'week', w.wk,
+    'active', (select count(distinct a.household_id) from acts a where (a.created_at at time zone 'Europe/Lisbon')::date >= w.wk and (a.created_at at time zone 'Europe/Lisbon')::date < w.wk + 7),
+    'opened', (select count(distinct o.household_id) from nikki.app_opens o where o.day >= w.wk and o.day < w.wk + 7),
+    'opens', (select coalesce(sum(o.n), 0) from nikki.app_opens o where o.day >= w.wk and o.day < w.wk + 7),
+    'house_days', (select count(*) from nikki.app_opens o where o.day >= w.wk and o.day < w.wk + 7)
+  ) order by w.wk) into weeks from w;
+  with m(k, name, mod) as (values
+    ('dinheiro', 'Dinheiro', null), ('agenda', 'Agenda', null), ('tarefas', 'Tarefas', null), ('compras', 'Compras', 'compras'),
+    ('casa', 'Contas da casa', 'casa'), ('garagem', 'Garagem', 'garagem'), ('housekeeping', 'Housekeeping', 'housekeeping'),
+    ('eventos', 'Eventos', 'eventos'), ('objetivos', 'Objetivos', 'objetivos'), ('patrimonio', 'Património', 'patrimonio'),
+    ('ginasio', 'Ginásio', 'ginasio'), ('natal', 'Natal', null), ('nikki', 'Nikki', null)
+  ), used as (
+    select 'dinheiro' k, household_id, count(*) c from nikki.expenses where created_at > now() - interval '30 days' group by 2 union all
+    select 'agenda', household_id, count(*) from nikki.events where created_at > now() - interval '30 days' group by 2 union all
+    select 'tarefas', household_id, count(*) from nikki.todos where created_at > now() - interval '30 days' group by 2 union all
+    select 'compras', household_id, count(*) from nikki.shopping_items where created_at > now() - interval '30 days' group by 2 union all
+    select 'casa', household_id, count(*) from nikki.bill_payments where created_at > now() - interval '30 days' group by 2 union all
+    select 'garagem', household_id, count(*) from nikki.car_logs where created_at > now() - interval '30 days' group by 2 union all
+    select 'housekeeping', household_id, count(*) from nikki.hk_log where created_at > now() - interval '30 days' group by 2 union all
+    select 'eventos', household_id, count(*) from nikki.occasions where created_at > now() - interval '30 days' group by 2 union all
+    select 'objetivos', household_id, count(*) from nikki.goals where created_at > now() - interval '30 days' group by 2 union all
+    select 'patrimonio', household_id, count(*) from nikki.asset_snapshots where created_at > now() - interval '30 days' group by 2 union all
+    select 'ginasio', m.household_id, count(*) from nikki.gym_assessments g join nikki.memberships m on m.profile_id = g.profile_id and m.role <> 'staff' where g.created_at > now() - interval '30 days' group by 2 union all
+    select 'natal', household_id, count(*) from nikki.xmas_gifts where created_at > now() - interval '30 days' group by 2 union all
+    select 'nikki', household_id, count(*) from nikki.nikki_chats where created_at > now() - interval '30 days' group by 2
+  )
+  select jsonb_agg(jsonb_build_object(
+    'k', m.k, 'name', m.name,
+    'on', case when m.mod is null then houses else (select count(*) from nikki.household_modules hm where hm.module = m.mod) end,
+    'houses', (select count(distinct u.household_id) from used u where u.k = m.k),
+    'records', (select coalesce(sum(u.c), 0) from used u where u.k = m.k)
+  )) into mods from m;
+  return jsonb_build_object('houses', houses, 'weeks', weeks, 'modules', mods);
+end $$;
+revoke execute on function nikki.admin_usage() from public, anon;
+grant execute on function nikki.admin_usage() to authenticated;

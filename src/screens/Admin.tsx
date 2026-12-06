@@ -86,7 +86,39 @@ function AdminInner() {
       {d && cur === 'pessoas' && <People people={d.people} onDone={load} />}
       {d && cur === 'casas' && <Houses houses={d.houses} />}
       {d && cur === 'tickets' && <Tickets tickets={d.tickets} onDone={load} set={(t) => setD({ ...d, tickets: d.tickets.map((x) => (x.id === t.id ? t : x)) })} />}
-      {d && cur === 'numeros' && <><Numbers k={d.kpis} /><AiCost /><ClaudeKey /></>}
+      {d && cur === 'numeros' && <><Numbers k={d.kpis} /><Usage /><AiCost /><ClaudeKey /></>}
+    </>
+  );
+}
+
+/** Uso das casas, só em totais: casas ativas por semana, aberturas por casa e por dia, módulos mais e menos usados. */
+type UsageWeek = { week: string; active: number; opened: number; opens: number; house_days: number };
+type UsageMod = { k: string; name: string; on: number; houses: number; records: number };
+function Usage() {
+  const [u, setU] = useState<{ houses: number; weeks: UsageWeek[]; modules: UsageMod[] } | null>(null);
+  const [sel, setSel] = useState(11);
+  useEffect(() => { supabase.rpc('admin_usage').then(({ data }) => { if (data) { setU(data as never); setSel(((data as { weeks: UsageWeek[] }).weeks?.length ?? 12) - 1); } }); }, []);
+  if (!u) return null;
+  const ws = u.weeks ?? [], w = ws[sel] ?? ws[ws.length - 1], max = Math.max(1, u.houses, ...ws.map((x) => x.active));
+  const perDay = (x: UsageWeek) => (x.opened ? x.opens / (x.opened * 7) : 0);
+  const n1 = (v: number) => v.toFixed(1).replace('.', ',');
+  const mods = [...(u.modules ?? [])].sort((a, b) => b.houses - a.houses || b.records - a.records);
+  return (
+    <>
+      <section className="tile pane" aria-label="Casas ativas por semana" style={{ minHeight: 0 }}>
+        <div className="pane-top"><span className="s">Casas ativas por semana</span><span className="s">{w ? `${shortDate(w.week)}: ${w.active} de ${u.houses} · ${n1(perDay(w))} aberturas/dia por casa` : ''}</span></div>
+        <div className="wk" role="group" aria-label="Últimas 12 semanas">{ws.map((x, j) => (
+          <button key={x.week} type="button" className={`press${j === sel ? ' on' : ''}`} aria-pressed={j === sel} aria-label={`Semana de ${shortDate(x.week)}: ${x.active} casas ativas`} onClick={() => setSel(j)} onMouseEnter={() => setSel(j)}>
+            <i style={{ height: x.active ? `${Math.max(8, (x.active / max) * 100)}%` : 2 }} className={x.active ? '' : 'zero'} />
+          </button>
+        ))}</div>
+        <div className="wk-axis s"><span>{ws[0] ? shortDate(ws[0].week) : ''}</span><span>esta semana</span></div>
+        <span className="s">Ativa = registou alguma coisa nessa semana. Aberturas contadas desde 6 dez 2026.</span>
+      </section>
+      <p className="s">Módulos · usados nos últimos 30 dias (do mais ao menos)</p>
+      <div className="tile card rows">{mods.map((m) => (
+        <div key={m.k}><span className="k">{m.name}<span className="s" style={{ display: 'block' }}>{m.records} {m.records === 1 ? 'registo' : 'registos'} · ligado em {m.on}</span></span><span className="v">{m.houses} de {u.houses} {u.houses === 1 ? 'casa' : 'casas'}</span></div>
+      ))}</div>
     </>
   );
 }

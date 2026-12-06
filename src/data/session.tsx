@@ -1,7 +1,7 @@
 import { cache } from '@/lib/cache';
 import { createContext, useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { Session } from '@supabase/supabase-js';
-import { supabase } from '@/lib/supabase';
+import { DEMO, supabase } from '@/lib/supabase';
 import { mark } from '@/lib/perf';
 import { store } from '@/lib/store';
 
@@ -124,6 +124,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, [session?.user.id, houseId, authKnown]);
 
   useEffect(() => { reload(); }, [reload]);
+  // Aberturas da app: um contador por casa e por dia (sem quem nem o quê). Conta ao abrir e ao voltar à app,
+  // no máximo uma vez a cada 15 minutos.
+  const opened = useRef(0);
+  useEffect(() => {
+    if (DEMO || !houseId || !session) return;
+    const count = () => {
+      if (document.visibilityState !== 'visible' || Date.now() - opened.current < 15 * 60_000) return;
+      opened.current = Date.now();
+      supabase.rpc('app_open', { h: houseId }).then(() => undefined, () => undefined);
+    };
+    count();
+    document.addEventListener('visibilitychange', count);
+    return () => document.removeEventListener('visibilitychange', count);
+  }, [houseId, session]);
 
   // Alguém entrou ou saiu da casa: atualiza já.
   useEffect(() => {
