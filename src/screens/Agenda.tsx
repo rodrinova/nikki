@@ -1,3 +1,4 @@
+import { removeWithUndo } from '@/lib/undo';
 import { useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { TodoActSheet } from './Tasks';
 import { useNavigate } from 'react-router-dom';
@@ -183,12 +184,18 @@ export function EventSheet({ ev, day, init }: { ev?: EventRow; day: string; init
     toast(ev ? 'Guardado.' : `${row.title}${row.repeat !== 'none' ? `: ${repeatLabel(row as unknown as EventRow)}` : ''}.`, { ok: true });
   }
   async function remove(onlyThis: boolean) {
-    const { error } = onlyThis
-      ? await supabase.from('events').update({ skip_dates: [...(ev!.skip_dates ?? []), day] }).eq('id', ev!.id)
-      : await supabase.from('events').delete().eq('id', ev!.id);
-    if (error) return toast(error.message);
+    const before = ev!.skip_dates ?? [];
+    if (onlyThis) {
+      const { error } = await supabase.from('events').update({ skip_dates: [...before, day] }).eq('id', ev!.id);
+      if (error) return toast(error.message);
+      pushToPhones(house!.id, ev!.id); events.reload(); close();
+      return toast('Tirado deste dia.', { undo: async () => { await supabase.from('events').update({ skip_dates: before }).eq('id', ev!.id); pushToPhones(house!.id, ev!.id); events.reload(); toast('Voltou a este dia.', { ok: true }); } });
+    }
+    const r = await removeWithUndo('events', [ev!.id]);
+    if (typeof r === 'string') return toast(r);
     pushToPhones(house!.id, ev!.id);
-    events.reload(); close(); toast(onlyThis ? 'Tirado deste dia.' : 'Apagado.');
+    events.reload(); close();
+    toast('Apagado.', { undo: async () => { const x = await r.restore(); pushToPhones(house!.id, ev!.id); events.reload(); toast(x ?? 'Voltou à agenda.', x ? undefined : { ok: true }); } });
   }
   if (!mine && ev) return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 12 }}>

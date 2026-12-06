@@ -1,3 +1,4 @@
+import { removeWithUndo } from '@/lib/undo';
 import { packLabel } from '@/lib/receiptline';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { PasteButton, usePasteImage } from '@/ui/Paste';
@@ -363,8 +364,10 @@ export function ExpenseDetail({ e, label }: { e: ExpenseRow; label: string }) {
   const { open } = useOverlays();
   const mine = e.created_by === me?.id || e.paid_by === me?.id || e.other_id === me?.id;
   async function del() {
-    const { error } = await supabase.from('expenses').delete().eq('id', e.id);
-    if (error) toast(error.message); else { close(); toast('Despesa apagada. Como se nunca tivesse existido.'); }
+    const r = await removeWithUndo('expenses', [e.id]);
+    if (typeof r === 'string') return toast(r);
+    close(); expenses.reload();
+    toast('Despesa apagada. Como se nunca tivesse existido.', { undo: async () => { const x = await r.restore(); expenses.reload(); receiptItems.reload(); toast(x ?? 'Voltou. Como se nunca tivesse saído.', x ? undefined : { ok: true }); } });
   }
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
