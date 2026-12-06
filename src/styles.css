@@ -1855,3 +1855,8 @@ body.n2x .update-pill b{color:#0B1017;font-weight:600}
 .nikki-in{position:sticky;bottom:calc(env(safe-area-inset-bottom) + 92px);display:flex;flex-direction:column;gap:8px;padding-top:6px}
 .siri-steps{margin:0;padding-left:20px;display:flex;flex-direction:column;gap:8px;font-size:var(--t-s,14px);line-height:1.45}
 .rcpt-lines .k{white-space:normal}
+.gr-fam > summary{list-style:none;cursor:pointer}
+.gr-fam > summary::-webkit-details-marker{display:none}
+.gr-fam > summary svg{transition:transform 200ms ease;margin-left:6px;flex:none}
+.gr-fam[open] > summary svg{transform:rotate(90deg)}
+.gr-sub{padding-left:14px;opacity:.9}

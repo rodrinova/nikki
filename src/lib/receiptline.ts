@@ -1,16 +1,18 @@
 // Uma linha de fatura de supermercado como está no talão: embalagem (2 × 125 g, 1 × 1,5 l, 0,734 kg ao peso),
-// marca, preço por unidade/kg/l e desconto. Daqui sai também a quantidade simples (kg, l ou un) para o consumo por mês.
+// marca, preço por unidade/kg/l, desconto e família (Peixe, Laticínios e ovos…). Daqui sai também a quantidade simples (kg, l ou un) para o consumo por mês.
+
+import { familyOf, type Family } from './families';
 
 export type PackUnit = 'g' | 'kg' | 'ml' | 'cl' | 'l' | 'un';
 export interface ReadLine {
   raw?: string | null; product: string; name?: string | null; brand?: string | null;
   pack_count?: number | null; pack_size?: number | null; pack_unit?: PackUnit | null;
-  price?: number | null; unit_price?: number | null; unit_price_per?: 'un' | 'kg' | 'l' | null; discount?: number | null;
+  price?: number | null; unit_price?: number | null; unit_price_per?: 'un' | 'kg' | 'l' | null; discount?: number | null; family?: string | null;
 }
 export interface SavedLine {
   product: string; name: string | null; brand: string | null; qty: number; unit: 'kg' | 'l' | 'un';
   pack_count: number | null; pack_size: number | null; pack_unit: PackUnit | null;
-  price: number | null; unit_price: number | null; unit_price_per: 'un' | 'kg' | 'l' | null; discount: number | null; raw: string | null;
+  price: number | null; unit_price: number | null; unit_price_per: 'un' | 'kg' | 'l' | null; discount: number | null; raw: string | null; family: Family;
 }
 
 const r3 = (n: number) => Math.round(n * 1000) / 1000;
@@ -45,6 +47,7 @@ export function cleanLine(i: ReadLine): SavedLine | null {
     price: typeof i.price === 'number' && Number.isFinite(i.price) ? r2(i.price) : null,
     unit_price: pos(i.unit_price) !== null ? r2(i.unit_price as number) : null, unit_price_per: pos(i.unit_price) !== null ? per : null,
     discount: pos(i.discount) !== null ? r2(i.discount as number) : null, raw: cut(i.raw, 120),
+    family: familyOf(i.family) ?? 'Mercearia',
   };
 }
 

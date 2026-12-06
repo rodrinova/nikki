@@ -104,8 +104,13 @@ export function GroceryReport() {
 
       <section className="stack" aria-label="Consumo habitual">
         <p className="gr-h">Consumo habitual <span className="s">por mês, estimado</span></p>
-        {r.products.length ? <div className="tile card">{r.products.slice(0, 25).map((p) => (
-          <div key={p.product} className="gr-row"><span className="st2"><span>{p.product}</span><span className="s">~{per(p.perMonth, p.unit)} · em {p.buys} {p.buys === 1 ? 'fatura' : 'faturas'}</span></span><span className="v">{p.spendMonth ? money(p.spendMonth) : '—'}</span></div>
+        {r.products.length ? <div className="tile card">{r.families.map((f) => (
+          <details key={f.family} className="gr-fam">
+            <summary className="gr-row press"><span className="st2"><span>{f.family}</span><span className="s">{f.products.length} {f.products.length === 1 ? 'produto' : 'produtos'} · {f.products.slice(0, 3).map((p) => p.product.toLowerCase()).join(', ')}{f.products.length > 3 ? '…' : ''}</span></span><span className="v">{f.spendMonth ? money(f.spendMonth) : '—'}</span><Icon n="chev" s={16} /></summary>
+            {f.products.map((p) => (
+              <div key={p.product} className="gr-row gr-sub"><span className="st2"><span>{p.product}</span><span className="s">~{per(p.perMonth, p.unit)} · em {p.buys} {p.buys === 1 ? 'fatura' : 'faturas'}</span></span><span className="v">{p.spendMonth ? money(p.spendMonth) : '—'}</span></div>
+            ))}
+          </details>
         ))}</div> : <p className="s">Junta as faturas das compras grandes (foto ou PDF) e a NIKKI passa a saber o que consomem. As pequenas não fazem falta: a NIKKI estima-as.</p>}
       </section>
 

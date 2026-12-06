@@ -4,6 +4,7 @@
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0';
 import { claude, logUsage, MODEL, text, why } from '../_shared/claude.ts';
 import { cleanLine, type ReadLine } from '../../../src/lib/receiptline.ts';
+import { FAMILIES } from '../../../src/lib/families.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { db: { schema: 'nikki' }, auth: { persistSession: false } });
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, apikey, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -26,8 +27,12 @@ Para cada produto:
 - "price": o valor pago pela linha, em euros, já com o desconto da linha;
 - "unit_price" e "unit_price_per": o preço por unidade (un), por kg ou por litro (l) quando o talão o mostra (ao peso, «2 X 1,99»…);
   null se não houver;
-- "discount": o desconto dessa linha em euros, positivo (promoções, cupões, «poupança»); null se não houver.
-Junta também "date" (AAAA-MM-DD, se aparecer) e "total".`;
+- "discount": o desconto dessa linha em euros, positivo (promoções, cupões, «poupança»); null se não houver;
+- "family": a família do produto, uma destas: ${FAMILIES.join(', ')}. Usa as secções do talão quando as houver
+  (Peixaria → Peixe; Talho → Carne; Charcutaria&Queijos → Charcutaria e queijos; Laticinios → Laticínios e ovos;
+  Mercearia Salgada/Doce e Bens Essenciais → Mercearia; Soft Drinks → Bebidas; Beleza e Higiene → Higiene e beleza).
+  Livros, revistas (secção Cultura), brinquedos, roupa, eletrodomésticos e plantas → Outros.
+Junta também "date" (AAAA-MM-DD, se aparecer), "total" e "ref" (o número da fatura, ex.: «FS GTB204/061294»).`;
 const SCHEMA = {
   type: 'object',
   properties: {
@@ -35,10 +40,11 @@ const SCHEMA = {
     items: { type: 'array', items: { type: 'object', properties: {
       raw: { type: 'string' }, product: { type: 'string' }, name: { type: ['string', 'null'] }, brand: { type: ['string', 'null'] },
       pack_count: { type: ['number', 'null'] }, pack_size: { type: ['number', 'null'] }, pack_unit: { type: ['string', 'null'], description: 'g, kg, ml, cl, l ou un' },
-      price: { type: ['number', 'null'] }, unit_price: { type: ['number', 'null'] }, unit_price_per: { type: ['string', 'null'], description: 'un, kg ou l' }, discount: { type: ['number', 'null'] },
-    }, required: ['raw', 'product', 'name', 'brand', 'pack_count', 'pack_size', 'pack_unit', 'price', 'unit_price', 'unit_price_per', 'discount'], additionalProperties: false } },
+      price: { type: ['number', 'null'] }, unit_price: { type: ['number', 'null'] }, unit_price_per: { type: ['string', 'null'], description: 'un, kg ou l' }, discount: { type: ['number', 'null'] }, family: { type: 'string' },
+    }, required: ['raw', 'product', 'name', 'brand', 'pack_count', 'pack_size', 'pack_unit', 'price', 'unit_price', 'unit_price_per', 'discount', 'family'], additionalProperties: false } },
+    ref: { type: ['string', 'null'] },
   },
-  required: ['date', 'total', 'items'],
+  required: ['date', 'total', 'ref', 'items'],
   additionalProperties: false,
 };
 const IMG = ['image/jpeg', 'image/png', 'image/gif', 'image/webp'];
@@ -83,10 +89,10 @@ Deno.serve(async (req) => {
     await logUsage(admin, 'faturas', r);
     out = text(r);
   } catch (err) { const w = why(err); console.error('claude', w.msg); return json({ error: 'A fatura ficou guardada. A leitura dos produtos está em pausa do nosso lado: volta a tentar mais tarde em «Ler os produtos».' }, w.status); }
-  let parsed: { items?: ReadLine[] } = {};
+  let parsed: { items?: ReadLine[]; ref?: string | null } = {};
   try { parsed = JSON.parse(out || '{}'); } catch { return json({ error: 'não percebi a fatura' }, 422); }
   const rows = (parsed.items ?? []).map(cleanLine).filter((l) => l !== null).slice(0, 120).map((l) => ({
-    household_id: e.household_id, expense_id: e.id, bought_on: e.spent_on, ...l,
+    household_id: e.household_id, expense_id: e.id, bought_on: e.spent_on, receipt_ref: parsed.ref?.slice(0, 60) ?? null, ...l,
   }));
   await admin.from('receipt_items').delete().eq('expense_id', e.id);
   if (rows.length) { const ins = await admin.from('receipt_items').insert(rows); if (ins.error) return json({ error: ins.error.message }, 500); }
