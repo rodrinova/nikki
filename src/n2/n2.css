@@ -304,7 +304,9 @@ a.lead:hover{text-decoration:underline;text-decoration-thickness:1px;text-underl
 .dayc,.cd,.n2v .mh,.n2v .sec{flex:none}
 
 /* ——— Profundidade: azul-noite e laranja, vidro sobre luz em movimento. Tudo vivo, nada parado. ——— */
-.n2v{--paper:#0B1017;--ink:#F3F5F8;--sub:rgba(226,232,242,.62);--faint:rgba(226,232,242,.42);--acc:#FF6A1F;--up:#FFB070;--blue:#3D5BFF;isolation:isolate;overflow-x:clip}
+/* Cores medidas em OKLCH: «eu» (azul) e «outro» (laranja) com a mesma luminosidade (70 %), para pesarem o mesmo;
+   o texto mais apagado com contraste ≥ 4,5:1 sobre o vidro. */
+.n2v{--paper:#0B1017;--ink:#F3F5F8;--sub:rgba(226,232,242,.62);--faint:rgba(226,232,242,.55);--acc:#FF6A1F;--up:#FFB070;--blue:#3D5BFF;--me:#609EFA;--other:#FF6A1F;isolation:isolate;overflow-x:clip}
 /* Vidro: translúcido, com o brilho da aresta de cima, a sombra por baixo e a luz do dedo. */
 .n2v .cd,.n2v .dayc{position:relative;overflow:hidden;background:linear-gradient(150deg,rgba(255,255,255,.13),rgba(255,255,255,.035) 55%,rgba(255,255,255,.06));border:1px solid rgba(255,255,255,.1);
   box-shadow:inset 0 1px 0 rgba(255,255,255,.22),inset 0 -1px 0 rgba(0,0,0,.25),0 24px 48px -24px rgba(0,0,0,.75)}
@@ -513,11 +515,11 @@ a.lead:hover{text-decoration:underline;text-decoration-thickness:1px;text-underl
 @media (prefers-reduced-motion:reduce){.mo-s{animation:none}}
 
 /* O dia em dois arcos: tu em cima (azul), a outra pessoa por baixo (laranja); o que é dos dois, branco, nos dois. */
-.day-arc .mk.w-me{fill:#4D86FF}
+.day-arc .mk.w-me{fill:var(--me,#609EFA)}
 .day-arc .mk.w-other{fill:#FF6A1F}
 .day-arc .mk.w-house{fill:var(--ink)}
 .n2v .day-arc .mk.past.w-me,.n2v .day-arc .mk.past.w-other,.n2v .day-arc .mk.past.w-house{fill:#18202C;stroke-width:1.6}
-.day-arc .mk.past.w-me{stroke:#4D86FF}.day-arc .mk.past.w-other{stroke:#FF6A1F}
+.day-arc .mk.past.w-me{stroke:var(--me,#609EFA)}.day-arc .mk.past.w-other{stroke:#FF6A1F}
 .day-arc .rest2{fill:none;stroke:rgba(255,106,31,.42);stroke-width:1.2;stroke-dasharray:1.5 5;stroke-linecap:round}
 .day-arc .done2{fill:none;stroke:rgba(255,106,31,.75);stroke-width:1.8;stroke-linecap:round;stroke-dasharray:1;stroke-dashoffset:1;animation:sw-draw 1100ms var(--ease-out) 260ms forwards}
 .day-arc .who{font-size:9px;letter-spacing:.08em;text-transform:uppercase;fill:var(--sub)}

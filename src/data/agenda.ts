@@ -58,4 +58,4 @@ export function whoseOf(it: Pick<AgendaItem, 'kind' | 'todo'>, me?: string): Who
   return 'house';
 }
 /** As cores fixas da agenda do casal: tu a azul, a outra pessoa a laranja, a casa a branco. */
-export const WHO_COLOR: Record<Whose, string> = { me: '#4D86FF', other: '#FF6A1F', house: '#E8ECF2' };
+export const WHO_COLOR: Record<Whose, string> = { me: '#609EFA', other: '#FF6A1F', house: '#E8ECF2' };
