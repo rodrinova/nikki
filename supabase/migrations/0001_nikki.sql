@@ -2265,3 +2265,22 @@ do $do$ begin
     $cron$);
   end if;
 end $do$;
+
+-- ───────────────────────── Jarvis: a chave do Claude ─────────────────────────
+-- Posta pela administração da app (Administração → Números), como a do Gemini. Só o servidor a lê.
+alter table nikki.ai_config add column if not exists anthropic_key text check (length(anthropic_key) <= 300);
+create or replace function nikki.admin_set_anthropic_key(k text) returns void
+language plpgsql security definer set search_path = '' as $$
+begin
+  perform nikki.admin_check();
+  insert into nikki.ai_config (id, anthropic_key, updated_at) values (true, nullif(trim(k), ''), now())
+    on conflict (id) do update set anthropic_key = excluded.anthropic_key, updated_at = now();
+end $$;
+create or replace function nikki.admin_anthropic_ready() returns boolean
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform nikki.admin_check();
+  return exists (select 1 from nikki.ai_config where id and anthropic_key is not null);
+end $$;
+revoke execute on function nikki.admin_set_anthropic_key(text), nikki.admin_anthropic_ready() from public, anon;
+grant execute on function nikki.admin_set_anthropic_key(text), nikki.admin_anthropic_ready() to authenticated;
