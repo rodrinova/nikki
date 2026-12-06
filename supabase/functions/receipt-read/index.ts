@@ -32,17 +32,17 @@ Para cada produto:
   (Peixaria → Peixe; Talho → Carne; Charcutaria&Queijos → Charcutaria e queijos; Laticinios → Laticínios e ovos;
   Mercearia Salgada/Doce e Bens Essenciais → Mercearia; Soft Drinks → Bebidas; Beleza e Higiene → Higiene e beleza).
   Livros, revistas (secção Cultura), brinquedos, roupa, eletrodomésticos e plantas → Outros.
-Junta também "date" (AAAA-MM-DD, se aparecer), "total" e "ref" (o número da fatura, ex.: «FS GTB204/061294»).`;
+Junta também "date" (AAAA-MM-DD, se aparecer), "total" e "ref" (o número da fatura, ex.: «FS GTB204/061294»).
+Em "items" vão TODAS as linhas de produto do talão, uma por linha; só fica vazio se o talão não tiver produto nenhum.`;
 const SCHEMA = {
   type: 'object',
   properties: {
-    date: { type: ['string', 'null'] }, total: { type: ['number', 'null'] },
+    date: { type: ['string', 'null'] }, total: { type: ['number', 'null'] }, ref: { type: ['string', 'null'] },
     items: { type: 'array', items: { type: 'object', properties: {
       raw: { type: 'string' }, product: { type: 'string' }, name: { type: ['string', 'null'] }, brand: { type: ['string', 'null'] },
       pack_count: { type: ['number', 'null'] }, pack_size: { type: ['number', 'null'] }, pack_unit: { type: ['string', 'null'], description: 'g, kg, ml, cl, l ou un' },
       price: { type: ['number', 'null'] }, unit_price: { type: ['number', 'null'] }, unit_price_per: { type: ['string', 'null'], description: 'un, kg ou l' }, discount: { type: ['number', 'null'] }, family: { type: 'string' },
     }, required: ['raw', 'product', 'name', 'brand', 'pack_count', 'pack_size', 'pack_unit', 'price', 'unit_price', 'unit_price_per', 'discount', 'family'], additionalProperties: false } },
-    ref: { type: ['string', 'null'] },
   },
   required: ['date', 'total', 'ref', 'items'],
   additionalProperties: false,
