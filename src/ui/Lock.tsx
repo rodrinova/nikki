@@ -2,7 +2,7 @@
 // telemóvel: no iPhone, Face ID/Touch ID; no Android, impressão digital ou cara. A chave nunca sai do aparelho e não
 // substitui a sessão: só tranca o ecrã ao abrir e quando se volta à app depois de 5 minutos fora.
 // Se falhar ou não houver biometria, «Entrar de novo pelo e-mail» termina a sessão neste aparelho.
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { store } from '@/lib/store';
 import { supabase, DEMO } from '@/lib/supabase';
 import { Face } from '@/brand/Face';
@@ -59,13 +59,29 @@ export function LockGate() {
     document.addEventListener('visibilitychange', vis);
     return () => document.removeEventListener('visibilitychange', vis);
   }, []);
+  // Pede o Face ID sozinho, mal o ecrã trancado aparece (e quando a app volta a ficar visível). O iPhone deixa uma
+  // vez por arranque sem toque; se recusar, fica o botão.
+  const asking = useRef(false);
+  const open = useCallback(async (auto = false) => {
+    if (asking.current) return;
+    asking.current = true; setErr(false);
+    const ok = await verify();
+    asking.current = false;
+    if (ok) setLocked(false); else if (!auto) setErr(true);
+  }, []);
+  useEffect(() => {
+    if (!locked) return;
+    const go = () => { if (!document.hidden) void open(true); };
+    go();
+    document.addEventListener('visibilitychange', go);
+    return () => document.removeEventListener('visibilitychange', go);
+  }, [locked, open]);
   if (!locked) return null;
-  const open = async () => { setErr(false); if (await verify()) setLocked(false); else setErr(true); };
   return (
     <div className="lock" role="dialog" aria-modal="true" aria-label="NIKKI trancada">
       <Face h={34} mode="still" />
       <p>A NIKKI está trancada.</p>
-      <button type="button" className="btn accent press" autoFocus onClick={open}>Abrir com Face ID ou impressão digital</button>
+      <button type="button" className="btn accent press" autoFocus onClick={() => void open()}>Abrir com Face ID ou impressão digital</button>
       {err && <p className="s">Não deu. Tenta outra vez.</p>}
       <button type="button" className="tb quiet press" onClick={async () => { disableLock(); await supabase.auth.signOut(); location.reload(); }}>Entrar de novo pelo e-mail</button>
     </div>
