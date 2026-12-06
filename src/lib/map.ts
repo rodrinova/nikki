@@ -188,7 +188,7 @@ export const MAP: MapZone[] = [
     ] },
     { n: 'Módulos', to: '/modulos', via: 'Perfil → Módulos', fns: [{ n: 'Ligar e esconder frentes da casa', how: 'interruptor de cada uma' }] },
     { n: 'Administração da app', to: '/admin', admin: true, via: 'Perfil → Administração da app', fns: [
-      { n: 'Aprovar, recusar e pausar contas' }, { n: 'Ver as casas e os módulos de cada uma' }, { n: 'Responder a tickets' }, { n: 'Números da app' }, { n: 'Chave do Gemini (leitura de faturas)' }, { n: 'Abrir a casa de demonstração' },
+      { n: 'Aprovar, recusar e pausar contas' }, { n: 'Ver as casas e os módulos de cada uma' }, { n: 'Responder a tickets' }, { n: 'Números da app' }, { n: 'Chave do Claude (faturas e conselhos)' }, { n: 'Abrir a casa de demonstração' },
     ] },
     { n: 'Salvados', to: '/salvados', admin: true, via: 'Casa completa → Salvados', fns: [{ n: 'Carros comprados para arranjar e vender: custos, horas, sócio, resultado' }] },
   ] },
