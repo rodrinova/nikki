@@ -2484,3 +2484,11 @@ begin
 end $$;
 revoke execute on function nikki.admin_usage() from public, anon;
 grant execute on function nikki.admin_usage() to authenticated;
+
+-- ───────────────────────── faturas: famílias e faturas só para o consumo ─────────────────────────
+-- Cada linha tem a família (Peixe, Laticínios e ovos…; «Outros» não conta como consumo). Uma fatura pode entrar só para
+-- o consumo, sem despesa: expense_id vazio, e receipt_ref (o n.º da fatura) junta as linhas dela.
+alter table nikki.receipt_items alter column expense_id drop not null;
+alter table nikki.receipt_items add column if not exists family text check (family in ('Frutas e legumes', 'Peixe', 'Carne', 'Charcutaria e queijos', 'Laticínios e ovos', 'Padaria', 'Mercearia', 'Pequeno-almoço', 'Bebidas', 'Congelados', 'Higiene e beleza', 'Limpeza e casa', 'Bebé', 'Animais', 'Outros'));
+alter table nikki.receipt_items add column if not exists receipt_ref text check (length(receipt_ref) <= 60);
+alter table nikki.receipt_items add column if not exists store text check (length(store) <= 60);

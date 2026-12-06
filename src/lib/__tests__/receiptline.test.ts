@@ -13,6 +13,8 @@ describe('receiptline', () => {
     const l = cleanLine({ product: 'Cavalas', name: 'Filetes de cavala em azeite', brand: 'Bom Petisco', pack_count: 2, pack_size: 120, pack_unit: 'g', price: 3.48, unit_price: 1.99, unit_price_per: 'un', discount: 0.5, raw: 'CAVALA AZ BP 120G' })!;
     expect(l.qty).toBe(0.24); expect(l.unit).toBe('kg'); expect(l.brand).toBe('Bom Petisco'); expect(l.discount).toBe(0.5);
     expect(packLabel(l)).toBe('2 × 120 g');
+    expect(l.family).toBe('Mercearia');
+    expect(cleanLine({ product: 'Cavalas', family: 'peixe' })?.family).toBe('Peixe');
   });
   it('sem embalagem conta 1 unidade; sem produto não serve', () => {
     expect(cleanLine({ product: 'Creme facial', pack_count: null })?.qty).toBe(1);

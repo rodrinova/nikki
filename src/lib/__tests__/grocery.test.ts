@@ -42,4 +42,25 @@ describe('relatório do supermercado', () => {
     const z = groceryReport(ex, [], '2026-10-31')!;
     expect(z.confidence).toBe('baixa'); expect(z.products).toEqual([]);
   });
+
+  it('famílias: o consumo agrupa-se e «Outros» fica de fora', () => {
+    const its = [
+      { expense_id: 'a', product: 'Leite', qty: 6, unit: 'l' as const, price: '5.40', bought_on: '2026-08-03', family: 'Laticínios e ovos' },
+      { expense_id: 'a', product: 'Iogurtes', qty: 4, unit: 'un' as const, price: '2.00', bought_on: '2026-08-03', family: 'Laticínios e ovos' },
+      { expense_id: 'a', product: 'Cavalas', qty: 0.24, unit: 'kg' as const, price: '3.48', bought_on: '2026-08-03', family: 'Peixe' },
+      { expense_id: 'a', product: 'Livro', qty: 1, unit: 'un' as const, price: '22.41', bought_on: '2026-08-03', family: 'Outros' },
+    ];
+    const f = groceryReport(ex, its, '2026-10-31')!;
+    expect(f.families.map((x) => x.family)).toEqual(['Laticínios e ovos', 'Peixe']);
+    expect(f.families[0].products.map((p) => p.product)).toEqual(['Leite', 'Iogurtes']);
+    expect(f.products.some((p) => p.product === 'Livro')).toBe(false);
+  });
+  it('faturas sem despesa contam para o consumo e para o gasto', () => {
+    const loose = [{ expense_id: null, product: 'Água com gás', qty: 2, unit: 'l' as const, price: '3.98', bought_on: '2026-10-07', family: 'Bebidas', receipt_ref: 'FS 1' }];
+    const f = groceryReport(ex, loose, '2026-10-31')!;
+    expect(f.total).toBe(toU('663.98'));
+    expect(f.covered).toBe(toU('3.98'));
+    expect(f.receipts).toBe(1);
+    expect(f.products[0].product).toBe('Água com gás');
+  });
 });
