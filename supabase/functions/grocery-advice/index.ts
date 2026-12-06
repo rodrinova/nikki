@@ -2,7 +2,7 @@
 // faturas) e o Claude devolve 3 a 5 conselhos curtos em português de Portugal. Nada de faturas nem de nomes.
 // A chave do Claude fica em Administração → Números (nikki.ai_config).
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0';
-import { claude, MODEL, text, why } from '../_shared/claude.ts';
+import { claude, logUsage, MODEL, text, why } from '../_shared/claude.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { db: { schema: 'nikki' }, auth: { persistSession: false } });
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, apikey, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
@@ -34,6 +34,7 @@ Deno.serve(async (req) => {
       system: PROMPT,
       messages: [{ role: 'user', content: `Resumo: ${body}` }],
     });
+    await logUsage(admin, 'conselhos', r);
     out = text(r);
   } catch (err) { const w = why(err); console.error('claude', w.msg); return json({ error: w.msg === 'chave' ? 'O Claude não aceitou a chave. Confirma-a em Administração → Números.' : 'O Claude não respondeu agora. Tenta daqui a pouco.' }); }
   try {

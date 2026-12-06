@@ -20,6 +20,13 @@ export const MAP: MapZone[] = [
       { n: 'A história da NIKKI', how: 'a cara, no canto de cima à esquerda' },
       { n: 'Nós', how: 'as vossas caras, no canto de cima à direita' },
     ] },
+    { n: 'Nikki', to: '/nikki', via: '+ → Nikki', fns: [
+      { n: 'Perguntar sobre o dinheiro, carros, agenda, compras, património', how: 'escrever ou tocar no microfone' },
+      { n: 'Registar por voz: despesas, abastecimentos, compras, tarefas, eventos', how: 'ela mostra o plano; «Sim, grava»' },
+      { n: 'Ouvir as respostas', how: 'botão Voz' },
+      { n: 'Ver as conversas dos últimos 10 dias', how: 'botão Conversas' },
+      { n: 'Falar com a Nikki pela Siri', how: 'Definições → Aparelhos → Nikki na Siri' },
+    ] },
   ] },
   { k: 'agenda', n: 'Agenda', ic: 'cal', where: '2.º botão da barra', pages: [
     { n: 'Agenda', to: '/n2/tempo', via: 'Barra → Agenda', fns: [
@@ -187,8 +194,8 @@ export const MAP: MapZone[] = [
       { n: 'Sair' },
     ] },
     { n: 'Módulos', to: '/modulos', via: 'Perfil → Módulos', fns: [{ n: 'Ligar e esconder frentes da casa', how: 'interruptor de cada uma' }] },
-    { n: 'Administração da app', to: '/admin', admin: true, via: 'Perfil → Administração da app', fns: [
-      { n: 'Aprovar, recusar e pausar contas' }, { n: 'Ver as casas e os módulos de cada uma' }, { n: 'Responder a tickets' }, { n: 'Números da app' }, { n: 'Chave do Claude (faturas e conselhos)' }, { n: 'Abrir a casa de demonstração' },
+    { n: 'Administração da app', to: '/admin', admin: true, via: 'Definições → Administração da app', fns: [
+      { n: 'Aprovar, recusar e pausar contas' }, { n: 'Ver as casas e os módulos de cada uma' }, { n: 'Responder a tickets' }, { n: 'Números da app' }, { n: 'Custo do Claude por mês e por função' }, { n: 'Chave do Claude (Nikki, faturas e conselhos)' }, { n: 'Abrir a casa de demonstração' },
     ] },
     { n: 'Salvados', to: '/salvados', admin: true, via: 'Casa completa → Salvados', fns: [{ n: 'Carros comprados para arranjar e vender: custos, horas, sócio, resultado' }] },
   ] },

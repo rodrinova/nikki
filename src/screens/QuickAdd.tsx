@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState, type FormEvent, type ReactNode } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { useSession } from '@/data/session';
 import { useHouse, type CarRow } from '@/data/house';
@@ -85,7 +86,7 @@ function ShopSheet() {
 type SR = { lang: string; interimResults: boolean; continuous: boolean; onresult: (e: { results: ArrayLike<ArrayLike<{ transcript: string }>> }) => void; onend: () => void; onerror: () => void; start: () => void; stop: () => void; abort: () => void };
 
 /** Ditar (onde o browser deixa: Safari e Chrome). Devolve null quando não há. */
-function useListen(onText: (t: string) => void) {
+export function useListen(onText: (t: string) => void) {
   const Ctor = (globalThis as unknown as { SpeechRecognition?: new () => SR; webkitSpeechRecognition?: new () => SR }).SpeechRecognition
     ?? (globalThis as unknown as { webkitSpeechRecognition?: new () => SR }).webkitSpeechRecognition;
   const [on, setOn] = useState(false);
@@ -117,6 +118,7 @@ export function Say({ listen = false }: { listen?: boolean } = {}) {
   const { me, partner, house } = useSession();
   const { events, shop, todos, on: modOn } = useHouse();
   const { open, close, toast } = useOverlays();
+  const nav = useNavigate();
   const [text, setText] = useState('');
   const [busy, setBusy] = useState(false);
   const [ex] = useState(() => EXAMPLES[Math.floor(Math.random() * EXAMPLES.length)]);
@@ -166,6 +168,7 @@ export function Say({ listen = false }: { listen?: boolean } = {}) {
       </div>
       {/* Sem nada escrito: os atalhos. A tarefa (para mim ou para alguém da casa) fica à mão. */}
       {!text.trim() && <div className="say-acts wrap" aria-label="Atalhos">
+        <button type="button" className="tb accent press" onClick={() => { close(); nav('/nikki'); }}><Icon n="mic" s={14} /> Nikki</button>
         <button type="button" className="tb press" onClick={() => open(<TodoSheet />)}><Icon n="check" s={14} /> Tarefa</button>
         <button type="button" className="tb press" onClick={() => open(<EventSheet day={today} />)}><Icon n="cal" s={14} /> Evento</button>
         <button type="button" className="tb press" onClick={() => adjust({ kind: 'expense', text: '' })}><Icon n="coins" s={14} /> Despesa</button>

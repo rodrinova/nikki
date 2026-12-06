@@ -2284,3 +2284,120 @@ begin
 end $$;
 revoke execute on function nikki.admin_set_anthropic_key(text), nikki.admin_anthropic_ready() from public, anon;
 grant execute on function nikki.admin_set_anthropic_key(text), nikki.admin_anthropic_ready() to authenticated;
+
+-- ───────────────────────── IA: o que custa (Administração → Números) ─────────────────────────
+-- Cada chamada ao Claude deixa uma linha: função, modelo, tokens e custo em dólares. Sem casa nem pessoa: a
+-- administração vê só quanto se gasta e onde, nunca de quem.
+create table if not exists nikki.ai_usage (
+  id bigint generated always as identity primary key,
+  at timestamptz not null default now(),
+  fn text not null check (length(fn) <= 40),
+  model text not null check (length(model) <= 60),
+  input_tokens integer not null default 0,
+  output_tokens integer not null default 0,
+  cache_read_tokens integer not null default 0,
+  cache_write_tokens integer not null default 0,
+  cost_usd numeric(12, 6) not null default 0
+);
+create index if not exists ai_usage_at on nikki.ai_usage (at);
+alter table nikki.ai_usage enable row level security;
+grant all on nikki.ai_usage to service_role;
+create or replace function nikki.admin_ai_usage() returns table (month text, fn text, calls bigint, tokens bigint, cost_usd numeric)
+language plpgsql stable security definer set search_path = '' as $$
+begin
+  perform nikki.admin_check();
+  return query select to_char(u.at at time zone 'Europe/Lisbon', 'YYYY-MM'), u.fn, count(*), sum(u.input_tokens + u.output_tokens + u.cache_read_tokens + u.cache_write_tokens)::bigint, round(sum(u.cost_usd), 4)
+    from nikki.ai_usage u where u.at > now() - interval '13 months' group by 1, 2 order by 1 desc, 2;
+end $$;
+revoke execute on function nikki.admin_ai_usage() from public, anon;
+grant execute on function nikki.admin_ai_usage() to authenticated;
+
+-- ───────────────────────── faturas: linhas como no talão ─────────────────────────
+-- Além do produto simples (para o consumo por mês), o nome do talão percebido, a marca, a embalagem
+-- (2 × 125 g, 1 × 1,5 l, 0,734 kg ao peso), o preço por unidade/kg/l e o desconto da linha.
+alter table nikki.receipt_items add column if not exists name text check (length(name) <= 80);
+alter table nikki.receipt_items add column if not exists brand text check (length(brand) <= 40);
+alter table nikki.receipt_items add column if not exists pack_count numeric(10, 3) check (pack_count > 0);
+alter table nikki.receipt_items add column if not exists pack_size numeric(10, 3) check (pack_size > 0);
+alter table nikki.receipt_items add column if not exists pack_unit text check (pack_unit in ('g', 'kg', 'ml', 'cl', 'l', 'un'));
+alter table nikki.receipt_items add column if not exists unit_price numeric(10, 2);
+alter table nikki.receipt_items add column if not exists unit_price_per text check (unit_price_per in ('un', 'kg', 'l'));
+alter table nikki.receipt_items add column if not exists discount numeric(10, 2) check (discount >= 0);
+
+-- ───────────────────────── Nikki: a conversa ─────────────────────────
+-- Cada pessoa fala com a Nikki; as conversas ficam 10 dias e só quem falou as vê. Os planos (o que a Nikki propõe
+-- gravar) esperam pelo «Sim» de quem pediu. A ligação da Siri guarda-se só pelo resumo (sha-256).
+create table if not exists nikki.nikki_chats (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references nikki.households (id) on delete cascade,
+  profile_id uuid not null references nikki.profiles (id) on delete cascade,
+  messages jsonb not null default '[]'::jsonb,
+  title text check (length(title) <= 80),
+  busy boolean not null default false,
+  created_at timestamptz not null default now(),
+  updated_at timestamptz not null default now()
+);
+create index if not exists nikki_chats_me on nikki.nikki_chats (profile_id, updated_at desc);
+create table if not exists nikki.nikki_plans (
+  id uuid primary key default gen_random_uuid(),
+  chat_id uuid references nikki.nikki_chats (id) on delete cascade,
+  household_id uuid not null references nikki.households (id) on delete cascade,
+  profile_id uuid not null references nikki.profiles (id) on delete cascade,
+  actions jsonb not null,
+  summary text[] not null default '{}',
+  status text not null default 'open' check (status in ('open', 'done', 'no', 'failed')),
+  result text,
+  created_at timestamptz not null default now()
+);
+create table if not exists nikki.nikki_links (
+  profile_id uuid not null references nikki.profiles (id) on delete cascade,
+  household_id uuid not null references nikki.households (id) on delete cascade,
+  token_hash text not null unique,
+  created_at timestamptz not null default now(),
+  primary key (profile_id, household_id)
+);
+alter table nikki.nikki_chats enable row level security;
+alter table nikki.nikki_plans enable row level security;
+alter table nikki.nikki_links enable row level security;
+grant select, delete on nikki.nikki_chats to authenticated;
+grant select on nikki.nikki_plans to authenticated;
+grant all on nikki.nikki_chats, nikki.nikki_plans, nikki.nikki_links to service_role;
+do $$ begin
+  if not exists (select 1 from pg_policies where schemaname = 'nikki' and tablename = 'nikki_chats' and policyname = 'nikki_chats_own') then
+    create policy nikki_chats_own on nikki.nikki_chats for all to authenticated using (profile_id = auth.uid());
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'nikki' and tablename = 'nikki_plans' and policyname = 'nikki_plans_own') then
+    create policy nikki_plans_own on nikki.nikki_plans for select to authenticated using (profile_id = auth.uid());
+  end if;
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'nikki' and tablename = 'nikki_chats') then
+    alter publication supabase_realtime add table nikki.nikki_chats;
+  end if;
+end $$;
+-- A ligação da Siri: devolve-se uma só vez (ao criar ou trocar); a base guarda só o resumo.
+create or replace function nikki.nikki_link(h uuid) returns text
+language plpgsql security definer set search_path = '' as $$
+declare t text := encode(extensions.gen_random_bytes(24), 'hex');
+begin
+  if not nikki.is_member(h) or nikki.is_staff(h) then raise exception 'sem acesso'; end if;
+  insert into nikki.nikki_links (profile_id, household_id, token_hash) values (auth.uid(), h, encode(extensions.digest(t, 'sha256'), 'hex'))
+    on conflict (profile_id, household_id) do update set token_hash = excluded.token_hash, created_at = now();
+  return t;
+end $$;
+create or replace function nikki.nikki_link_on(h uuid) returns boolean
+language sql stable security definer set search_path = '' as $$
+  select exists (select 1 from nikki.nikki_links where profile_id = auth.uid() and household_id = h);
+$$;
+create or replace function nikki.nikki_link_off(h uuid) returns void
+language sql security definer set search_path = '' as $$
+  delete from nikki.nikki_links where profile_id = auth.uid() and household_id = h;
+$$;
+revoke execute on function nikki.nikki_link(uuid), nikki.nikki_link_on(uuid), nikki.nikki_link_off(uuid) from public, anon;
+grant execute on function nikki.nikki_link(uuid), nikki.nikki_link_on(uuid), nikki.nikki_link_off(uuid) to authenticated;
+-- 10 dias de conversas: o que for mais velho apaga-se todas as noites.
+do $do$ begin
+  if exists (select 1 from pg_extension where extname = 'pg_cron') then
+    perform cron.unschedule(jobid) from cron.job where jobname = 'nikki-chats-10d';
+    perform cron.schedule('nikki-chats-10d', '17 3 * * *', $c$delete from nikki.nikki_chats where updated_at < now() - interval '10 days'; delete from nikki.nikki_plans where created_at < now() - interval '10 days';$c$);
+  end if;
+end $do$;

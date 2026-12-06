@@ -1,10 +1,11 @@
+import { packLabel } from '@/lib/receiptline';
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
 import { PasteButton, usePasteImage } from '@/ui/Paste';
 import { GuideOnce } from '@/ui/Tour';
 import { Link, useSearchParams } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { useSession } from '@/data/session';
-import { useHouse, type CarRow, type ExpenseRow, type IncomeEntryRow } from '@/data/house';
+import { useHouse, type CarRow, type ExpenseRow, type IncomeEntryRow, type ReceiptItemRow } from '@/data/house';
 import { attachReceipt, readReceipt } from '@/data/receipts';
 import { parseAtQr } from '@/lib/atqr';
 import { readQr } from '@/lib/qrread';
@@ -376,7 +377,7 @@ export function ExpenseDetail({ e, label }: { e: ExpenseRow; label: string }) {
         {e.receipt_path && <button type="button" className="press" onClick={see}><span className="k">Fatura</span><span className="v">Ver <Icon n="chev" s={16} /></span></button>}
         {items.length > 0 && <div><span className="k">Produtos lidos</span><span className="v">{items.length}</span></div>}
       </div>
-      {items.length > 0 && <p className="s">{items.slice(0, 8).map((r) => r.product).join(', ')}{items.length > 8 ? '…' : ''}</p>}
+      {items.length > 0 && <ReceiptLines items={items} />}
       <label className="rcpt-pick press" aria-busy={busyR}>
         <input type="file" accept="image/*,application/pdf" hidden onChange={(ev) => { attach(ev.target.files?.[0] ?? null); ev.target.value = ''; }} />
         <Icon n="cam" s={18} /><span>{busyR ? 'A tratar…' : e.receipt_path ? 'Trocar a fatura' : 'Juntar a fatura'}</span>
@@ -385,6 +386,23 @@ export function ExpenseDetail({ e, label }: { e: ExpenseRow; label: string }) {
       {e.receipt_path && e.category === 'Supermercado' && <button className="btn quiet wide press" disabled={busyR} onClick={reread}>{e.receipt_read_at ? 'Ler outra vez' : 'Ler os produtos'} <Icon n="arrow" s={20} /></button>}
       {mine && <button className="btn wide press" onClick={() => open(<ExpenseEdit e={e} />)}>Editar <Icon n="arrow" s={20} /></button>}
       {mine && <button className="btn quiet wide press" onClick={del}>Apagar <Icon n="arrow" s={20} /></button>}
+    </div>
+  );
+}
+
+/** As linhas da fatura como no talão: o quê, a marca, a embalagem, o preço por unidade/kg/l e o desconto. */
+function ReceiptLines({ items }: { items: ReceiptItemRow[] }) {
+  const [all, setAll] = useState(false);
+  const show = all ? items : items.slice(0, 6);
+  const c2 = (v: number | string | null | undefined) => (v === null || v === undefined || v === '' ? null : Number(v).toFixed(2).replace('.', ','));
+  return (
+    <div className="tile card rows rcpt-lines" style={{ background: 'var(--tile-2)' }} aria-label="Linhas da fatura">
+      {show.map((r, j) => {
+        const per = c2(r.unit_price), off = c2(r.discount);
+        const bits = [r.brand, packLabel(r), per && `${per} €/${r.unit_price_per === 'un' ? 'un' : r.unit_price_per}`, off && `−${off} €`].filter(Boolean).join(' · ');
+        return <div key={j}><span className="k">{r.name || r.product}<span className="s" style={{ display: 'block' }}>{bits}</span></span><span className="v">{c2(r.price) ? `${c2(r.price)} €` : ''}</span></div>;
+      })}
+      {items.length > 6 && <button type="button" className="press" onClick={() => setAll(!all)}><span className="k">{all ? 'Mostrar menos' : `Mais ${items.length - 6}`}</span><span className="v"><Icon n="chev" s={16} /></span></button>}
     </div>
   );
 }

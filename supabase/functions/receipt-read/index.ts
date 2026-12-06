@@ -2,25 +2,41 @@
 // Chamada pela app (com a sessão) depois de anexar a fatura: { expense_id }. A chave do Claude fica em Administração → Números.
 // A fatura nunca sai do bucket privado sem ser por aqui.
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0';
-import { claude, MODEL, text, why } from '../_shared/claude.ts';
+import { claude, logUsage, MODEL, text, why } from '../_shared/claude.ts';
+import { cleanLine, type ReadLine } from '../../../src/lib/receiptline.ts';
 
 const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { db: { schema: 'nikki' }, auth: { persistSession: false } });
 const cors = { 'access-control-allow-origin': '*', 'access-control-allow-headers': 'authorization, content-type, apikey, x-client-info', 'access-control-allow-methods': 'POST, OPTIONS' };
 const json = (b: unknown, status = 200) => new Response(JSON.stringify(b), { status, headers: { ...cors, 'content-type': 'application/json' } });
-const PROMPT = `És um leitor de talões de supermercado portugueses. Lê o talão e devolve só JSON.
-Para cada linha de produto (ignora totais, IVA, descontos gerais, sacos, cartão, pagamentos):
-- "raw": o texto da linha como está;
-- "product": um nome simples e genérico em português de Portugal, no plural quando se conta (ex.: «LIMAO BIO KG» → «Limões»; «LEITE M/G 1L PINGO DOCE» → «Leite meio-gordo»; «BANANA CAT I» → «Bananas»; «AGUA LUSO 6X1,5L» → «Água»). Sem marcas nem tamanhos;
-- "qty" e "unit": a quantidade comprada em kg (o que é pesado; converte gramas), l (líquidos; converte ml e packs, ex.: 6×1,5 L = 9) ou un (unidades; um pack de 6 iogurtes = 6);
-- "price": o valor pago pela linha, em euros.
+const PROMPT = `És um leitor de talões de supermercado portugueses (Continente, Pingo Doce, Lidl, Mercadona, Auchan, Aldi, Minipreço…).
+Lê o talão linha a linha e devolve só JSON. Ignora totais, IVA, descontos gerais do talão, sacos, cartão de cliente e pagamentos.
+Para cada produto:
+- "raw": o texto da linha como está no talão;
+- "product": o tipo de produto, curto e genérico, em português de Portugal, no plural quando se conta (para somar o consumo
+  de vários meses): «Cavalas», «Leite meio-gordo», «Creme facial», «Bananas», «Água», «Papel higiénico»;
+- "name": o que é mesmo, sem a marca, por extenso e legível: «Filetes de cavala em azeite», «Creme facial hidratante Q10 dia»,
+  «Leite meio-gordo UHT», «Água mineral natural». Desfaz as abreviaturas do talão (AZ = azeite, M/G = meio-gordo, HIDR = hidratante);
+- "brand": a marca, se se perceber (Nivea, Bom Petisco, Mimosa, Luso…); a marca da loja conta (Continente, Pingo Doce, Milbona,
+  Hacendado, Auchan…); null se não se souber;
+- a embalagem, como na prateleira: "pack_count" (quantas embalagens/unidades se levaram), "pack_size" (o tamanho de cada uma) e
+  "pack_unit" (g, kg, ml, cl, l ou un). Exemplos: 2 latas de cavala de 120 g → 2, 120, "g"; pack de 6 garrafas de 1,5 L → 6, 1.5, "l";
+  bananas ao peso 0,734 kg → 1, 0.734, "kg"; dúzia de ovos → 1, 12, "un"; 3 iogurtes soltos → 3, 1, "un"; um creme de 50 ml → 1, 50, "ml".
+  O tamanho vem quase sempre no nome (120G, 1,5L, 6X33CL, 50ML); nos produtos ao peso, a linha traz os kg e o preço por kg.
+  Se não houver tamanho nenhum, usa "un" com tamanho 1;
+- "price": o valor pago pela linha, em euros, já com o desconto da linha;
+- "unit_price" e "unit_price_per": o preço por unidade (un), por kg ou por litro (l) quando o talão o mostra (ao peso, «2 X 1,99»…);
+  null se não houver;
+- "discount": o desconto dessa linha em euros, positivo (promoções, cupões, «poupança»); null se não houver.
 Junta também "date" (AAAA-MM-DD, se aparecer) e "total".`;
 const SCHEMA = {
   type: 'object',
   properties: {
     date: { type: ['string', 'null'] }, total: { type: ['number', 'null'] },
     items: { type: 'array', items: { type: 'object', properties: {
-      raw: { type: 'string' }, product: { type: 'string' }, qty: { type: 'number' }, unit: { type: 'string', enum: ['kg', 'l', 'un'] }, price: { type: ['number', 'null'] },
-    }, required: ['raw', 'product', 'qty', 'unit', 'price'], additionalProperties: false } },
+      raw: { type: 'string' }, product: { type: 'string' }, name: { type: ['string', 'null'] }, brand: { type: ['string', 'null'] },
+      pack_count: { type: ['number', 'null'] }, pack_size: { type: ['number', 'null'] }, pack_unit: { type: ['string', 'null'], description: 'g, kg, ml, cl, l ou un' },
+      price: { type: ['number', 'null'] }, unit_price: { type: ['number', 'null'] }, unit_price_per: { type: ['string', 'null'], description: 'un, kg ou l' }, discount: { type: ['number', 'null'] },
+    }, required: ['raw', 'product', 'name', 'brand', 'pack_count', 'pack_size', 'pack_unit', 'price', 'unit_price', 'unit_price_per', 'discount'], additionalProperties: false } },
   },
   required: ['date', 'total', 'items'],
   additionalProperties: false,
@@ -56,16 +72,16 @@ Deno.serve(async (req) => {
   try {
     const r = await ai.messages.create({
       model: MODEL, max_tokens: 16000,
-      output_config: { effort: 'low', format: { type: 'json_schema', schema: SCHEMA } },
+      output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
       messages: [{ role: 'user', content: [doc, { type: 'text', text: PROMPT }] }],
     });
+    await logUsage(admin, 'faturas', r);
     out = text(r);
   } catch (err) { const w = why(err); console.error('claude', w.msg); return json({ error: 'A fatura ficou guardada. A leitura dos produtos está em pausa do nosso lado: volta a tentar mais tarde em «Ler os produtos».' }, w.status); }
-  let parsed: { items?: { raw?: string; product: string; qty: number; unit: string; price?: number | null }[] } = {};
+  let parsed: { items?: ReadLine[] } = {};
   try { parsed = JSON.parse(out || '{}'); } catch { return json({ error: 'não percebi a fatura' }, 422); }
-  const rows = (parsed.items ?? []).filter((i) => i.product?.trim() && i.qty > 0 && ['kg', 'l', 'un'].includes(i.unit)).slice(0, 120).map((i) => ({
-    household_id: e.household_id, expense_id: e.id, bought_on: e.spent_on, product: i.product.trim().slice(0, 60),
-    qty: Math.round(i.qty * 1000) / 1000, unit: i.unit, price: i.price ?? null, raw: (i.raw ?? '').slice(0, 120) || null,
+  const rows = (parsed.items ?? []).map(cleanLine).filter((l) => l !== null).slice(0, 120).map((l) => ({
+    household_id: e.household_id, expense_id: e.id, bought_on: e.spent_on, ...l,
   }));
   await admin.from('receipt_items').delete().eq('expense_id', e.id);
   if (rows.length) { const ins = await admin.from('receipt_items').insert(rows); if (ins.error) return json({ error: ins.error.message }, 500); }

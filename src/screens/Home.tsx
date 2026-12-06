@@ -1,3 +1,4 @@
+import { useAdminBadge } from '@/data/adminBadge';
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useSalvagePartnerCode } from '@/data/salvagePartner';
 import { sortOccasions } from '@/lib/occasions';
@@ -392,6 +393,7 @@ function Pair() {
 /** Nós: vocês os dois. Como estão as contas entre vocês, o objetivo principal, as pessoas da casa e o perfil. */
 export function Nos() {
   const { me, partner, members, house, appAdmin } = useSession();
+  const adm = useAdminBadge();
   const { modules } = useHouse();
   const L = useLedger();
   const row = (to: string, k: string, d: string, v?: ReactNode) => <Link className="press" to={to}><span className="k">{k}<span className="s" style={{ display: 'block' }}>{d}</span></span><span className="v">{v}<Icon n="arrow" s={16} /></span></Link>;
@@ -413,9 +415,10 @@ export function Nos() {
         {row('/pessoas', 'Pessoas', 'Quem vive cá, a partilha das despesas e quem ajuda', members.length)}
         {row('/modulos', 'Módulos', 'O que a casa usa', modules.rows.length || undefined)}
         {row('/perfil', 'O meu perfil', 'Nome, notificações e o resumo das 8h')}
-        {row('/perfil/aparelhos', 'Aparelhos', 'Entrar noutro aparelho, Apple Pay, rapidez')}
-        {row('/perfil/ajuda', 'Ajuda', `Guia, mapa, ideias, convidar${appAdmin ? ', administração' : ''}`)}
+        {row('/perfil/aparelhos', 'Aparelhos', 'Entrar noutro aparelho, Apple Pay, Siri, rapidez')}
+        {row('/perfil/ajuda', 'Ajuda', 'Guia, mapa, ideias, convidar')}
       </div>
+      {appAdmin && <div className="tile card rows">{row('/admin', 'Administração da app', 'Contas, casas, tickets, números e custos', adm.pending + adm.novo > 0 ? <span className="badge">{adm.pending + adm.novo}</span> : undefined)}</div>}
     </>
   );
 }
