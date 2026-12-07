@@ -429,7 +429,7 @@ const cap = (t: string) => t[0].toUpperCase() + t.slice(1);
  * Fecho do mês em voz alta: na primeira visita ao início depois de um mês acabar, um cartaz com a tua parte
  * desse mês comparada com o teu normal. Aparece uma vez por mês e por pessoa.
  */
-function MonthClose() {
+export function MonthClose() {
   const { me, partner, house } = useSession();
   const { expenses, spendRows } = useHouse();
   const key = `nikki_closed_${house?.id}_${me?.id}`;
@@ -438,7 +438,7 @@ function MonthClose() {
   const done = useCallback(() => { if (c) { store.set(key, c.key); setSeen(c.key); } }, [c, key]);
   if (!c || seen === c.key) return null;
   const name = monthName(c.key);
-  const band = c.pct === null ? 'Primeiro mês completo. Parabéns' : c.pct === 0 ? 'Igualzinho ao teu normal' : `${Math.abs(c.pct)}% ${c.pct < 0 ? 'abaixo' : 'acima'} do teu normal`;
+  const band = c.pct === null ? 'Primeiro mês completo. Parabéns' : c.pct === 0 ? 'Igualzinho ao teu normal' : c.pct < 0 ? `${Math.abs(c.pct)}% abaixo do teu normal. Bonito` : `${c.pct}% acima do teu normal`;
   return (
     <Poster
       lines={[name.toUpperCase(), 'FECHOU.']}
@@ -448,6 +448,7 @@ function MonthClose() {
         ? <How><p className="s">{eur(c.total)} € em {name} ÷ {eur(c.normal)} € do teu normal = {(c.total / c.normal).toFixed(2).replace('.', ',')}.</p><p className="s">O teu normal é a média do dia a dia nos 12 meses completos antes de {name}. Os eventos ficam de fora.</p></How>
         : <p className="s">Daqui para a frente, cada mês compara-se com o teu normal.</p>}
       share={`${cap(name)} fechou: ${band.toLowerCase()}. Contas feitas na NIKKI.`}
+      celebrate={c.pct !== null && c.pct < 0}
       onClose={done}
     />
   );

@@ -1,8 +1,10 @@
+import type React from 'react';
+import { withVT } from '@/ui/vt';
 import { Snow } from '@/ui/Snow';
 import { LockGate } from '@/ui/Lock';
 import { NatalScreen } from '@/screens/Natal';
 import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
-import { BrowserRouter, Link, MemoryRouter, Navigate, Route, Routes, useLocation, useNavigationType, useParams } from 'react-router-dom';
+import { BrowserRouter, Link, MemoryRouter, Navigate, Route, Routes, useLocation, useNavigate, useNavigationType, useParams } from 'react-router-dom';
 import { DEMO, DEMO_VISIT, stopDemo } from '@/lib/supabase';
 import { DraftWatcher } from '@/screens/Capture';
 import { SessionProvider, useSession } from '@/data/session';
@@ -120,6 +122,7 @@ function SideBar() {
  */
 function BottomBar() {
   const { pathname } = useLocation();
+  const nav = useNavigate();
   const { open, isOpen, close } = useOverlays();
   const [hide, setHide] = useState(false);
   useEffect(() => {
@@ -139,7 +142,17 @@ function BottomBar() {
   const tab = (d: { to: string; ic: string; n: string }) => {
     const money = pathname.startsWith('/n2/dinheiro') || pathname.startsWith('/dinheiro'), agenda = pathname === '/n2/tempo' || pathname === '/agenda';
     const cur = n2 ? (d.to === '/n2' ? pathname === '/n2' : d.to === '/n2/dinheiro' ? money : d.to === '/n2/tempo' ? agenda : !['/n2', '/procurar'].includes(pathname) && !money && !agenda) : under(pathname, d.to);
-    return <Link key={d.to} className="press" to={d.to} aria-label={d.n} aria-current={cur ? 'page' : undefined}><Icon n={d.ic as any} /></Link>;
+    // Trocar de separador: o ecrã desliza para o lado do botão tocado e a pílula branca viaja até ele.
+    const go = (e: React.MouseEvent) => {
+      if (cur || !n2 || e.metaKey || e.ctrlKey) return;
+      e.preventDefault();
+      const from = D.findIndex((x) => x.to === (D.find((y) => y.to === pathname)?.to ?? '')), to = D.indexOf(d);
+      const root = document.documentElement;
+      root.dataset.tab = from >= 0 && to < from ? 'l' : 'r';
+      withVT(() => nav(d.to));
+      setTimeout(() => { delete root.dataset.tab; }, 600);
+    };
+    return <Link key={d.to} className="press" to={d.to} aria-label={d.n} aria-current={cur ? 'page' : undefined} onClick={go}><Icon n={d.ic as any} /></Link>;
   };
   return (
     <nav className={`bottom${hide && !isOpen && !n2 ? ' away' : ''}`} aria-label="Principal"><div className="in">
