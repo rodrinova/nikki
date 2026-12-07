@@ -1875,3 +1875,29 @@ body.n2x .update-pill b{color:#0B1017;font-weight:600}
 /* Com letra grande, o texto dos botões parte em duas linhas em vez de empurrar a seta para fora. */
 .btn.wide{white-space:normal;text-align:left;line-height:1.2;padding-top:6px;padding-bottom:6px}
 .btn > svg{flex:none}
+
+/* ───────────── Detalhes ───────────── */
+/* Barra de baixo: o ecrã desliza para o lado do separador tocado; a barra fica e a pílula viaja. */
+html[data-tab] .bottom{view-transition-name:dock}
+html[data-tab] .bottom .in > a[aria-current="page"]{view-transition-name:dock-pill}
+::view-transition-group(dock-pill){animation-duration:320ms;animation-timing-function:var(--ease-drawer)}
+html[data-tab="r"]::view-transition-old(root){animation:240ms var(--ease-out) both tab-out-l}
+html[data-tab="r"]::view-transition-new(root){animation:300ms var(--ease-drawer) both tab-in-r}
+html[data-tab="l"]::view-transition-old(root){animation:240ms var(--ease-out) both tab-out-r}
+html[data-tab="l"]::view-transition-new(root){animation:300ms var(--ease-drawer) both tab-in-l}
+@keyframes tab-out-l{to{opacity:0;transform:translateX(-28px)}}
+@keyframes tab-out-r{to{opacity:0;transform:translateX(28px)}}
+@keyframes tab-in-r{from{opacity:0;transform:translateX(28px)}}
+@keyframes tab-in-l{from{opacity:0;transform:translateX(-28px)}}
+/* Fecho do mês abaixo do normal: papelinhos. */
+.burst{position:fixed;left:50%;top:38%;width:0;height:0;pointer-events:none;z-index:61}
+.burst i{position:absolute;left:-4px;top:-3px;width:8px;height:5px;border-radius:2px;background:var(--c);opacity:0;animation:burst 1300ms var(--ease-out) both}
+@keyframes burst{0%{opacity:1;transform:rotate(var(--a)) translateX(0) rotate(0)}60%{opacity:1}100%{opacity:0;transform:rotate(var(--a)) translateX(var(--d)) translateY(60px) rotate(var(--r))}}
+/* Easter eggs: a cara salta ao terceiro toque; os bigodes dançam quando «Entre nós» está a zeros. */
+.mh-face.egg svg{animation:egg 600ms var(--ease-out)}
+@keyframes egg{30%{transform:rotate(-12deg) scale(1.15)}60%{transform:rotate(9deg)}}
+.wg.even .wk-l,.wg.even .wk-r{transform-box:fill-box;animation:wiggle 2.4s ease-in-out 1.2s 2}
+.wg.even .wk-l{transform-origin:100% 50%}.wg.even .wk-r{transform-origin:0% 50%}
+@keyframes wiggle{0%,100%{transform:rotate(0)}20%{transform:rotate(-7deg)}40%{transform:rotate(6deg)}60%{transform:rotate(-4deg)}80%{transform:rotate(2deg)}}
+@media (prefers-reduced-motion: reduce){.burst,.mh-face.egg svg,.wg.even .wk-l,.wg.even .wk-r{animation:none!important}.burst{display:none}}
+.nikki-msg.think{display:flex;align-items:center;min-height:42px}

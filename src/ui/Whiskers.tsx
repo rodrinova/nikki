@@ -63,7 +63,7 @@ export function Whiskers({ lean, h, label, enter = true }: { lean: number; h: nu
     );
   };
   return (
-    <svg className={`word wg alive${once ? ' once' : ''}`} height={h} width={((h * 58) / 40).toFixed(1)} viewBox="43 20 58 40" fill="currentColor" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} style={{ overflow: 'visible' }}>
+    <svg className={`word wg alive${once ? ' once' : ''}${lean === 0 && v === 0 ? ' even' : ''}`} height={h} width={((h * 58) / 40).toFixed(1)} viewBox="43 20 58 40" fill="currentColor" role={label ? 'img' : undefined} aria-label={label} aria-hidden={label ? undefined : true} style={{ overflow: 'visible' }}>
       <defs><filter id={`${id}b`} x="-60%" y="-60%" width="220%" height="220%"><feGaussianBlur stdDeviation="1.3" /></filter></defs>
       {side(1)}
       {side(-1)}

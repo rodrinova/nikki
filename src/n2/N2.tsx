@@ -22,7 +22,7 @@ import { ExpenseDetail, INVEST, Ledger, catLabel, catNormals, useLedger, useMont
 import { useOverlays } from '@/ui/overlays';
 import { Face } from '@/brand/Face';
 import { Odometer } from './Odometer';
-import { Now, useSpaceVals } from '@/screens/Home';
+import { MonthClose, Now, useSpaceVals } from '@/screens/Home';
 import { MODULES } from '@/lib/modules';
 import { Icon } from '@/ui/Icon';
 import { GuideOnce } from '@/ui/Tour';
@@ -73,7 +73,7 @@ export function Masthead({ pill }: { pill?: boolean } = {}) {
   return (
     <header className={`mh${pill ? ' mh-p' : ''}`}>
       <div className="mh-top">
-        <Link to="/historia" className="mh-face press" aria-label="NIKKI: a história"><Face h={18} mode="still" />{festive(todayStr()) && <SantaHat />}</Link>
+        <FaceEgg />
         <span className="mh-ed">{cap(d.toLocaleDateString('pt-PT', { weekday: 'long', day: 'numeric', month: 'long' }))}</span>
         <Link to="/melhorar" className="mh-find press" aria-label="Ideias e problemas"><Icon n="chat" s={17} /></Link>
         {<Link to="/procurar" className="mh-find press" aria-label="Procurar em tudo"><Icon n="ask" s={18} /></Link>}
@@ -83,6 +83,37 @@ export function Masthead({ pill }: { pill?: boolean } = {}) {
       </div>
     </header>
   );
+}
+
+// Três toques seguidos na cara do topo: a NIKKI pisca o olho e diz uma das dela. Um toque só abre a história.
+const QUIPS = [
+  'Três toques? Já percebi que gostas de mim.',
+  'Estou a trabalhar. Mais ou menos.',
+  'Não conto a ninguém quanto gastaste em café.',
+  'Se fosse um gato, já tinha ignorado isto.',
+  'Os bigodes não são para puxar.',
+  'Pronto, pronto. Volta às contas.',
+  'Easter egg encontrado. O prémio é esta frase.',
+];
+function FaceEgg() {
+  const nav = useNavigate();
+  const { toast } = useOverlays();
+  const taps = useRef<number[]>([]);
+  const timer = useRef(0);
+  const [wink, setWink] = useState(false);
+  const tap = (e: React.MouseEvent) => {
+    e.preventDefault();
+    const now = Date.now();
+    taps.current = [...taps.current.filter((t) => now - t < 700), now];
+    clearTimeout(timer.current);
+    if (taps.current.length >= 3) {
+      taps.current = [];
+      setWink(true); setTimeout(() => setWink(false), 900);
+      return toast(QUIPS[Math.floor(Math.random() * QUIPS.length)], { ok: true });
+    }
+    timer.current = window.setTimeout(() => { if (taps.current.length === 1) nav('/historia'); taps.current = []; }, 380);
+  };
+  return <a href="/historia" onClick={tap} className={`mh-face press${wink ? ' egg' : ''}`} aria-label="NIKKI: a história"><Face h={18} mode={wink ? 'wink' : 'still'} />{festive(todayStr()) && <SantaHat />}</a>;
 }
 
 /** Uma secção numerada, com a régua por cima. */
@@ -217,6 +248,7 @@ export function N2Home() {
         <DayArc now={hNow} marks={todayIts.filter((i) => i.time).map((i) => ({ h: hOf(i.time!), who: whoseOf(i, me?.id) }))} other={partner?.name.split(' ')[0]} onScrub={setScrub} />
         <span className="dayc-l">{scrub !== null ? 'Larga para voltar a agora' : nb(lead.head)}</span>
       </section>
+      <MonthClose />
       {inSeason(today) && <NatalCard />}
       <Fronts money={{ total: m.everyday, pct }} short />
       <Sec n="" t="A fazer" className="plain lite"><Now /></Sec>
