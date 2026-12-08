@@ -16,7 +16,7 @@ import { eur } from '@/lib/money';
 // Corredor por palavras-chave; o que não se reconhece vai para Mercearia. Sem unidades nem quantidades.
 import { AISLES, aisleOf } from '@/lib/aisles';
 export { aisleOf };
-const ORDER = [...AISLES.map(([a]) => a), 'Mercearia'];
+const ORDER = [...new Set([...AISLES.map(([a]) => a).filter((a) => a !== 'Mercearia'), 'Mercearia'])];
 
 export function Shop() {
   const { me, partner, house, members, staff } = useSession();
