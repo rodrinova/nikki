@@ -11,7 +11,7 @@ import { useOverlays } from '@/ui/overlays';
 import { Icon } from '@/ui/Icon';
 import { eur, parseAmount, toU } from '@/lib/money';
 import { todayStr } from '@/lib/dates';
-import { ideasFor, matchExpense, pastFor, perPerson, publicTotal, xmasYear, type XGift } from '@/lib/xmas';
+import { ideasFor, matchExpense, pastFor, peopleIn, perPerson, publicTotal, xmasYear, type XGift } from '@/lib/xmas';
 import { ExpenseSheet } from './Money';
 import { useN2 } from '@/n2/shell';
 import { Masthead } from '@/n2/N2';
@@ -214,7 +214,7 @@ export function NatalScreen() {
         {budget ? <div className="natal-bar" role="img" aria-label={`${Math.round((spent / budget) * 100)}% do orçamento`}><i style={{ width: `${Math.min(100, (spent / budget) * 100)}%` }} className={spent > budget ? 'over' : ''} /></div> : null}
         <span className="s">{list.filter((g) => g.bought).length} de {list.length} compradas{extra ? ` · ${euro(extra)} noutras despesas de Natal` : ''}</span>
         {pp.ref !== null && <span className="s natal-pp">Por pessoa: {pp.cur !== null ? <><b>{euro(Math.round(pp.cur))}</b> este ano · </> : ''}~{euro(Math.round(pp.ref))} nos anteriores, já com a inflação{pp.diff !== null && pp.diff !== 0 ? <span className={pp.diff > 0 ? 'up' : 'down'}> · {pp.diff > 0 ? '↑' : '↓'} {Math.abs(pp.diff)}%</span> : ''}</span>}
-        {pp.byYear.length > 0 && <span className="s natal-years">{pp.byYear.slice(-3).map((y) => `${y.year}: ${y.n} ${y.n === 1 ? 'prenda' : 'prendas'}, ${euro(Math.round(y.total))}`).join(' · ')}</span>}
+        {pp.byYear.length > 0 && <span className="s natal-years">{pp.byYear.slice(-3).map((y) => `${y.year}: ${y.n} ${y.n === 1 ? 'prenda' : 'prendas'}${y.people > y.n ? ` para ${y.people} pessoas` : ''}, ${euro(Math.round(y.total))}`).join(' · ')}</span>}
         {mineSecret > 0 && <span className="s natal-secret"><Icon n="gift" s={13} /> As tuas secretas: {euro(mineSecret)}. Só tu vês, fora das contas.</span>}
         <button type="button" className="tb quiet press" onClick={async () => { const id = await ensure(); if (id) open(<BudgetSheet id={id} budget={budget} />); }}>{budget ? 'Mudar o orçamento' : 'Pôr um orçamento'}</button>
       </header>
@@ -245,7 +245,7 @@ export function NatalScreen() {
                     onClick={async () => { if (g.bought) { await supabase.from('xmas_gifts').update({ bought: false, expense_id: null }).eq('id', g.id); xmas.reload(); } else if (g.price === null) setOpenId(g.id); else await buy(g, Number(g.price)); }}><i /></button>
                   <button type="button" className="natal-row press" aria-expanded={isOpen} onClick={() => setOpenId(isOpen ? null : g.id)}>
                     <b>{g.to_name}</b>{g.secret_for && <span className="natal-lock">secreta</span>}
-                    <span className="s">{g.item ?? (nIdeas ? `${nIdeas} ${nIdeas === 1 ? 'ideia' : 'ideias'}` : '')}</span>
+                    <span className="s">{[peopleIn(g.to_name) > 1 ? `${peopleIn(g.to_name)} pessoas` : '', g.item ?? (nIdeas ? `${nIdeas} ${nIdeas === 1 ? 'ideia' : 'ideias'}` : '')].filter(Boolean).join(' · ')}</span>
                   </button>
                   <span className="num natal-p">{g.price !== null ? euro(Number(g.price)) : ''}</span>
                 </div>

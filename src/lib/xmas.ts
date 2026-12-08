@@ -67,18 +67,30 @@ export function inflate(v: number, from: number, to: number) {
 }
 
 /**
- * Por pessoa: a média do que se gastou por prenda nos anos anteriores (já em preços de hoje) e a deste ano, só com as
- * prendas compradas e com preço. As secretas (entre os da casa) nunca entram.
+ * Quantas pessoas recebem uma prenda, pelo nome: «Kiko + Tânia», «Pedro e Layal», «Glenn & Adri» ou «Ana, Rui» são 2.
+ * O que está entre parênteses é nota («Sílvia (P91, Pai Natal secreto)» é 1). Sem separadores, 1.
+ */
+export function peopleIn(name: string): number {
+  const clean = name.replace(/\([^)]*\)/g, ' ').trim();
+  const parts = clean.split(/\s*(?:\+|&|\/|,|\be\b)\s*/i).map((x) => x.trim()).filter((x) => x.length > 0);
+  return Math.max(1, parts.length);
+}
+
+/**
+ * Por pessoa: quanto se gastou por pessoa nos anos anteriores (já em preços de hoje) e neste, só com as prendas
+ * compradas e com preço. Uma prenda para um casal («Kiko + Tânia») conta como duas pessoas. As secretas (entre os
+ * da casa) nunca entram.
  */
 export function perPerson(gifts: XGift[], yearOf: (occ: string) => number | null, year: number) {
   const priced = gifts.filter((g) => !g.secret_for && g.price !== null && Number(g.price) > 0);
   const past = priced.filter((g) => (yearOf(g.occasion_id) ?? year) < year);
   const now = priced.filter((g) => yearOf(g.occasion_id) === year && g.bought);
+  const ppl = (l: XGift[]) => l.reduce((s, g) => s + peopleIn(g.to_name), 0);
   const years = [...new Set(past.map((g) => yearOf(g.occasion_id)!))].sort();
-  const byYear = years.map((y) => { const l = past.filter((g) => yearOf(g.occasion_id) === y); const t = l.reduce((s, g) => s + Number(g.price), 0); return { year: y, n: l.length, total: t, avg: t / l.length }; });
-  const ref = past.length ? past.reduce((s, g) => s + inflate(Number(g.price), yearOf(g.occasion_id)!, year), 0) / past.length : null;
-  const cur = now.length ? now.reduce((s, g) => s + Number(g.price), 0) / now.length : null;
-  return { ref, cur, n: now.length, byYear, diff: ref && cur ? Math.round((cur / ref - 1) * 100) : null };
+  const byYear = years.map((y) => { const l = past.filter((g) => yearOf(g.occasion_id) === y); const t = l.reduce((s, g) => s + Number(g.price), 0), p = ppl(l); return { year: y, n: l.length, people: p, total: t, avg: t / p }; });
+  const ref = past.length ? past.reduce((s, g) => s + inflate(Number(g.price), yearOf(g.occasion_id)!, year), 0) / ppl(past) : null;
+  const cur = now.length ? now.reduce((s, g) => s + Number(g.price), 0) / ppl(now) : null;
+  return { ref, cur, n: now.length, people: ppl(now), byYear, diff: ref && cur ? Math.round((cur / ref - 1) * 100) : null };
 }
 
 /** Uma ideia de prenda para alguém (fica de ano para ano até ser escolhida). Para alguém da casa é secreta. */
