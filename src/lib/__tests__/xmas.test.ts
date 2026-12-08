@@ -31,7 +31,7 @@ describe('Natal', () => {
   });
 });
 
-import { inflate, perPerson } from '../xmas';
+import { inflate, peopleIn, perPerson } from '../xmas';
 describe('Natal: por pessoa, com a inflação', () => {
   it('atualiza o valor pelos anos pelo meio', () => {
     expect(Math.round(inflate(100, 2022, 2024) * 100) / 100).toBe(106.80); // 4,3% em 2023 e 2,4% em 2024
@@ -43,6 +43,24 @@ describe('Natal: por pessoa, com a inflação', () => {
     expect(r.ref).toBeCloseTo((40 * 1.023 + 60 * 1.023) / 2, 5);
     expect(r.cur).toBe(30);
     expect(r.diff).toBe(-41);
-    expect(r.byYear).toEqual([{ year: 2024, n: 2, total: 100, avg: 50 }]);
+    expect(r.byYear).toEqual([{ year: 2024, n: 2, people: 2, total: 100, avg: 50 }]);
+  });
+});
+describe('Natal: prendas para mais do que uma pessoa', () => {
+  it('conta as pessoas pelo nome', () => {
+    expect(peopleIn('Kiko + Tânia')).toBe(2);
+    expect(peopleIn('Pedro e Layal')).toBe(2);
+    expect(peopleIn('Glenn & Adri')).toBe(2);
+    expect(peopleIn('Pais Nela + Tozé')).toBe(2);
+    expect(peopleIn('Ana, Rui e Zé')).toBe(3);
+    expect(peopleIn('Sílvia (P91, Pai Natal secreto)')).toBe(1);
+    expect(peopleIn('Rodriguinho')).toBe(1);
+    expect(peopleIn('Teresa')).toBe(1);
+  });
+  it('a média é por pessoa: uma prenda de 60 € para um casal são 30 € cada', () => {
+    const y = (o: string) => Number(o);
+    const r = perPerson([g({ occasion_id: '2025', to_name: 'Kiko + Tânia', price: 60, bought: true }), g({ occasion_id: '2025', to_name: 'Mãe', price: 30, bought: true })], y, 2025);
+    expect(r.cur).toBe(30);
+    expect(r.people).toBe(3);
   });
 });
