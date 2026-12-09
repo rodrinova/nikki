@@ -416,7 +416,7 @@ function FeedBlock() {
           <label>Nome<input value={name} onChange={(e) => setName(e.target.value)} maxLength={40} /></label>
           <label>Link do calendário<input value={url} onChange={(e) => setUrl(e.target.value)} placeholder="https://… ou webcal://…" inputMode="url" autoComplete="off" /></label>
           {err && <p className="err">{err}</p>}
-          <button className="btn wide press" disabled={busy}>{busy ? 'A ler…' : 'Juntar à agenda'}</button>
+          <button className="btn wide press" disabled={busy}>{busy ? <span className="shimmer">A ler…</span> : 'Juntar à agenda'}</button>
         </form>
       )}
     </section>

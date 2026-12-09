@@ -32,12 +32,13 @@ import { fmt, nextCheck, summary } from '@/lib/gym';
 import { useAgendaItems } from '@/data/agenda';
 import { AgendaPane, AskShareSheet } from './Agenda';
 import { warrantyState } from '@/lib/chores';
-import { CountUp } from '@/ui/CountUp';
 import { totals as salvageTotals } from '@/lib/salvage';
 import { useWealth } from '@/data/wealth';
 import { isRoot } from '@/lib/nav';
 import { useShopPresence } from '@/data/presence';
 import { Whiskers } from '@/ui/Whiskers';
+import { Odometer } from '@/n2/Odometer';
+import { useFlip } from '@/ui/motion';
 import { withVT } from '@/ui/vt';
 
 export function Top({ title, right }: { title: string; right?: ReactNode }) {
@@ -107,7 +108,7 @@ function FirstSteps() {
  * lado; fica «Desfazer» uns segundos. Um aviso dispensado volta se mudar (ver lib/now.ts).
  */
 /** Uma linha de «A NIKKI lembra», com o que a resolve ali mesmo (marcar feito, «Paguei»…). */
-type Need = NowItem & { act?: { label: string; run: () => void }; tick?: () => Promise<void> };
+type Need = NowItem & { act?: { label: string; run: () => void }; tick?: () => Promise<void>; sheet?: boolean };
 
 export function Now() {
   const { partner, me, house } = useSession();
@@ -135,6 +136,7 @@ export function Now() {
       // Dois factos no máximo: o atraso (se houver) passa à frente.
       s: cap1([late(it.late), 'note' in ha ? ha.note : '', it.owner === null ? (partner ? 'de quem puder' : '') : it.chore?.assign === 'rotate' ? 'a tua vez' : '', maint ? 'manutenção' : ''].filter(Boolean).slice(0, 2).join(' · ') || 'para hoje'),
       tick: async () => { const u = await tickIt(it); if (u) setUndo({ t: it.title, verb: 'feito', run: u }); },
+      sheet: maint, // a manutenção pede o valor antes: não se risca já
       ...('act' in ha ? { act: ha.act } : {}),
     });
   }
@@ -199,6 +201,8 @@ export function Now() {
   useEffect(() => { setHidden(prune(parseHidden(store.get(sk)), todayStr())); }, [sk]); // a sessão pode chegar depois
   const save = (h: Hidden) => { setHidden(h); if (house && me) store.set(sk, JSON.stringify(h)); };
   const [more, setMore] = useState(false);
+  const listRef = useRef<HTMLUListElement>(null);
+  useFlip(listRef);
   useEffect(() => { if (!undo) return; const t = setTimeout(() => setUndo(null), 5000); return () => clearTimeout(t); }, [undo]);
   const { shown, hiddenKeys } = arrange(items, hidden);
   const byKey = new Map(items.map((i) => [i.key, i]));
@@ -209,7 +213,7 @@ export function Now() {
     <section className="tile pane now" aria-label="A NIKKI lembra">
       <div className="pane-top"><span className="s">A NIKKI lembra</span></div>
       {shown.length === 0 && !undo && <p className="l" style={{ fontSize: 'var(--t-m)' }}>Nada para hoje. Está tudo a tempo. Aproveita.</p>}
-      <ul className="now-list">
+      <ul className="now-list" ref={listRef}>
         {list.map((it) => <NowRow key={it.key} it={it} onDismiss={() => dismiss(it)} />)}
         {undo && <li className="now-undo s"><span>{undo.t}: {undo.verb}.</span><button className="tb press" onClick={async () => { await undo.run(); setUndo(null); }}>Desfazer</button></li>}
       </ul>
@@ -243,7 +247,7 @@ function MoneyLine() {
   return (
     <Link className="tile money-line hero press" style={{ ['--heat' as any]: heat(m.pace) }} to="/dinheiro" onClick={(e) => { if (e.metaKey || e.ctrlKey) return; e.preventDefault(); withVT(() => go('/dinheiro')); }} aria-label={`${cap1(monthName(m.key))}${partner ? ', a tua parte' : ''}: ${eur(m.total, 0)} €${pace}. ${us}`}>
       <span className="hero-top"><span className="s">{cap1(monthName(m.key))}{partner ? ' · a tua parte' : ''}</span><span className="ic" aria-hidden="true"><Icon n="chev" s={16} /></span></span>
-      <span className="hero-n vt-total"><CountUp to={m.total} fmt={(v) => eur(v, 0)} /><small>€</small></span>
+      <span className="hero-n vt-total"><Odometer inline value={eur(m.total, 0)} /><small>€</small></span>
       {!m.pace.fresh && <span className="pill">{m.pace.pct >= 0 ? '↗\uFE0E' : '↘\uFE0E'} {m.pace.pct === 0 ? 'no ritmo habitual' : `${Math.abs(m.pace.pct)}% ${m.pace.pct > 0 ? 'acima' : 'abaixo'} do habitual`}{why ? `, sobretudo ${why}` : ''}</span>}
       {us && <span className="s">{us}</span>}
     </Link>
@@ -255,12 +259,24 @@ function NowRow({ it, onDismiss }: { it: Need; onDismiss: () => void }) {
   const nav = useNavigate();
   const [dx, setDx] = useState(0);
   const [gone, setGone] = useState(false);
+  // Feito: o visto desenha-se e o risco atravessa o nome; só depois a linha sai e as outras sobem.
+  const [going, setGoing] = useState(false);
+  const live = useRef(true);
+  useEffect(() => () => { live.current = false; }, []);
+  const finish = async () => {
+    if (going || !it.tick) return;
+    if (it.sheet) return void it.tick();
+    setGoing(true);
+    if (!matchMedia('(prefers-reduced-motion: reduce)').matches) await new Promise((r) => setTimeout(r, 600));
+    await it.tick();
+    if (live.current) setGoing(false);
+  };
   const [more, setMore] = useState(false); // sem ecrã para onde ir: o toque abre o detalhe e a ação, ali mesmo
   const start = useRef<{ x: number; y: number; moved: boolean } | null>(null);
   const swiped = useRef(false); // depois de deslizar, o toque não abre
   const leave = () => { setGone(true); setTimeout(onDismiss, 200); };
   return (
-    <li className={`now-row${gone ? ' gone' : ''}${it.urgent ? ' urgent' : ''}${more ? ' open' : ''}`}
+    <li data-flip={it.key} className={`now-row${gone ? ' gone' : ''}${going ? ' going' : ''}${it.urgent ? ' urgent' : ''}${more ? ' open' : ''}`}
       style={{ transform: dx ? `translateX(${dx}px)` : undefined, opacity: dx ? Math.max(0.3, 1 - Math.abs(dx) / 260) : undefined, transition: start.current ? 'none' : undefined }}
       onPointerDown={(e) => { start.current = { x: e.clientX, y: e.clientY, moved: false }; }}
       onPointerMove={(e) => {
@@ -271,10 +287,10 @@ function NowRow({ it, onDismiss }: { it: Need; onDismiss: () => void }) {
       }}
       onPointerUp={() => { const s = start.current; start.current = null; swiped.current = !!s?.moved; if (s?.moved && Math.abs(dx) > 90) leave(); else setDx(0); }}
       onPointerCancel={() => { start.current = null; setDx(0); }}>
-      {it.tick && <button type="button" className="tick press" role="checkbox" aria-checked="false" aria-label={`Feito: ${it.t}`} onClick={it.tick}><i /></button>}
+      {it.tick && <button type="button" className="tick press" role="checkbox" aria-checked={going} aria-label={`Feito: ${it.t}`} onClick={finish}><i /><svg className="tkv" width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--on-accent)" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 12.5l4 4 8-9" /></svg></button>}
       <button type="button" className="now-main press" aria-expanded={it.to ? undefined : more} onClick={() => { if (!swiped.current) { if (it.to) nav(it.to); else setMore((v) => !v); } swiped.current = false; }}>
         {!it.tick && <span className="now-dot" aria-hidden="true" />}
-        <span className="st2"><span>{it.t}</span><span className="s">{it.s}</span></span>
+        <span className="st2"><span><span className="nm-t">{it.t}</span></span><span className="s">{it.s}</span></span>
         {it.to ? !it.act && <Icon n="chev" s={16} /> : <span className="now-more" aria-hidden="true"><Icon n="chev" s={16} /></span>}
       </button>
       {it.act && <button type="button" className="tb press now-act" onClick={it.act.run}>{it.act.label}</button>}

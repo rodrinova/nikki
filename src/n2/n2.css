@@ -109,11 +109,6 @@ a.lead:hover{text-decoration:underline;text-decoration-thickness:1px;text-underl
 .hero-v{display:flex;align-items:baseline;gap:8px}
 .hero-v small{font-family:var(--serif);font-size:clamp(24px,6vw,36px);color:var(--sub)}
 .odo{font-family:var(--serif);font-weight:400;font-variation-settings:"opsz" 72;font-size:clamp(76px,22vw,132px);line-height:1.2;margin:-.12em 0;letter-spacing:-0.01em;display:inline-flex;font-variant-numeric:tabular-nums lining-nums}
-.odo-c{position:relative;display:inline-block;height:1.2em;overflow:hidden;line-height:1.2;vertical-align:bottom}
-.odo-w{visibility:hidden;display:inline-block}
-.odo-s{position:absolute;left:50%;top:0;margin-left:-.5em;width:1em;display:flex;flex-direction:column;transform:translateY(calc(var(--d) * -1.2em));transition:transform 1200ms cubic-bezier(.16,1,.3,1) calc(var(--k) * 60ms)}
-.odo-s > span{height:1.2em;line-height:1.2;display:block;text-align:center}
-.odo-x{display:inline-block;width:.24em}
 
 .tbl{width:100%;border-collapse:collapse;font-size:var(--t-r)}
 .tbl th{font-weight:400;font-size:var(--t-xs);color:var(--faint);text-align:left;padding:0 0 6px;border-bottom:1px solid var(--rule-2);letter-spacing:.02em}

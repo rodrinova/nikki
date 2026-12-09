@@ -8,6 +8,7 @@ import { useHouse, type ShopItem } from '@/data/house';
 import { useOverlays } from '@/ui/overlays';
 import { useShopPresence } from '@/data/presence';
 import { Icon } from '@/ui/Icon';
+import { useFlip } from '@/ui/motion';
 import { Top } from './Home';
 import { niceQty, qtyText, suggestions, type Suggestion } from '@/lib/pantry';
 import { todayStr } from '@/lib/dates';
@@ -25,6 +26,8 @@ export function Shop() {
   const { toast, open } = useOverlays();
   const [name, setName] = useState('');
   // Por supermercado: escolhe-se a loja em cima; o que se junta vai para essa loja. «Todas» mostra loja a loja.
+  const listRef = useRef<HTMLDivElement>(null);
+  useFlip(listRef);
   const SK = `nikki:shop-store:${house?.id ?? ''}`;
   const [store, setStoreS] = useState<string | null>(() => store0(SK));
   const setStore = (v: string | null) => { setStoreS(v); try { if (v) localStorage.setItem(SK, v); else localStorage.removeItem(SK); } catch { /* sem armazenamento */ } };
@@ -112,13 +115,13 @@ export function Shop() {
       </div>
       <form className="add-row" onSubmit={add} autoComplete="off"><label className="sr" htmlFor="new-item">Novo artigo</label><input id="new-item" className="field" placeholder="Adicionar" value={name} onChange={(e) => setName(e.target.value)} /><button className="sq press" aria-label="Adicionar"><Icon n="plus" /></button></form>
       {groups.length ? (
-        <div className="tile card">{groups.map(([key, a, l, head]) => (
-          <div key={key}>{head && <p className="shop-store-h">{head}</p>}<p className="aisle s">{a}{live && <span className="aisle-who">{[...(mine === a ? [me!] : []), ...company.filter((m) => here[m.id].aisle === a)].map((m) => <span key={m.id} className="who" style={{ ['--c' as any]: m.color }} title={`${m.id === me?.id ? 'Tu' : m.name} neste corredor`}>{m.name[0]}</span>)}</span>}</p><ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{l.map((it) => {
+        <div className="tile card" ref={listRef}>{groups.map(([key, a, l, head]) => (
+          <div key={key} data-flip={`g:${key}`}>{head && <p className="shop-store-h">{head}</p>}<p className="aisle s">{a}{live && <span className="aisle-who">{[...(mine === a ? [me!] : []), ...company.filter((m) => here[m.id].aisle === a)].map((m) => <span key={m.id} className="who" style={{ ['--c' as any]: m.color }} title={`${m.id === me?.id ? 'Tu' : m.name} neste corredor`}>{m.name[0]}</span>)}</span>}</p><ul style={{ listStyle: 'none', margin: 0, padding: 0 }}>{l.map((it) => {
             const b = it.done ? who(it.done_by) : null;
             return (
-              <li key={it.id} className={`item${it.done ? ' done' : ''}${flash.has(it.id) ? ' flash' : ''}`}>
+              <li key={it.id} data-flip={it.id} className={`item${it.done ? ' done' : ''}${flash.has(it.id) ? ' flash' : ''}`}>
                 <button className="check" aria-pressed={it.done} aria-label={it.name} onClick={() => tick(it)}><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="var(--ground)" strokeWidth="2.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 12.5l4 4 8-9" /></svg></button>
-                <span className="nm" role="button" tabIndex={0} onClick={() => open(<StorePick it={it} stores={stores} onPick={(v) => moveTo(it, v)} />)}>{it.name}{asker(it.created_by) && <span className="asked">pedido por {asker(it.created_by)!.name}</span>}</span>
+                <span className="nm" role="button" tabIndex={0} onClick={() => open(<StorePick it={it} stores={stores} onPick={(v) => moveTo(it, v)} />)}><span className="nm-t">{it.name}</span>{asker(it.created_by) && <span className="asked">pedido por {asker(it.created_by)!.name}</span>}</span>
                 <span className="q s">{b && <span className="who" style={{ ['--c' as any]: b.color }}>{b.name[0]}</span>}</span>
               </li>
             );

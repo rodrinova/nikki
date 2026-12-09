@@ -24,9 +24,9 @@ import { ZoomHint } from '@/ui/ZoomHint';
 import { KIND_ASK, carKindOf, guess, parseQuick, splitOf, type Past } from '@/lib/quick';
 import { pairEntries, pairFilter, type PairPeriod, type PairSort, type PairWho } from '@/lib/pairlog';
 import { Hint, Top, heat, useSeen } from './Home';
-import { CountUp } from '@/ui/CountUp';
 import { Arc } from '@/ui/Arc';
 import { BillFields, billEntry, useBillChoice, useSaveBill, type BillEntry } from './Casa';
+import { Odometer } from '@/n2/Odometer';
 import { CarEntryFields, carEntry, checkEntry, entryWhy, lastOdometer, useLearnFromPayment, useSaveCarLog, type CarEntry } from './Garage';
 
 export const CATEGORIES = ['Supermercado', 'Restaurantes', 'Casa', 'Contas', 'Carros', 'Lazer', 'Saúde', 'Roupa', 'Viagens', GIFTS, 'Future Me'];
@@ -132,7 +132,7 @@ function Spend() {
         <button type="button" className="tb press" aria-label="Mês seguinte" disabled={m.current} onClick={() => setKey(nextMonth(key))}><Icon n="arrow" s={16} /></button>
       </div>
       <div className="money-hero">
-        <div className="swap" key={key} style={{ ['--heat' as any]: m.current ? heat(p) : 0.5 }}><p className="xl vt-total"><CountUp to={m.total} fmt={(v) => eur(v, 0)} /><small>€</small></p><div className="with-hint" style={{ marginTop: 8 }}><p className="s">{partner ? `A tua parte em ${monthName(m.key)}` : monthTitle(m.key)}{vsAvg !== null ? ` · ${vsAvg === 0 ? 'no teu normal' : `${Math.abs(vsAvg)}% ${vsAvg > 0 ? 'acima' : 'abaixo'}`}` : ''}</p>
+        <div className="swap" key={key} style={{ ['--heat' as any]: m.current ? heat(p) : 0.5 }}><p className="xl vt-total"><Odometer inline value={eur(m.total, 0)} /><small>€</small></p><div className="with-hint" style={{ marginTop: 8 }}><p className="s">{partner ? `A tua parte em ${monthName(m.key)}` : monthTitle(m.key)}{vsAvg !== null ? ` · ${vsAvg === 0 ? 'no teu normal' : `${Math.abs(vsAvg)}% ${vsAvg > 0 ? 'acima' : 'abaixo'}`}` : ''}</p>
           <Hint>{partner ? 'A tua parte: o que é só teu mais a tua fatia das partilhadas, pague quem pagar. ' : ''}Eventos e compras extraordinárias contam no mês, mas à parte: ficam fora do ritmo e do teu normal. O score do mês: 100 no teu normal ou abaixo; desce um ponto por cada 1% acima.</Hint></div></div>
         {score !== null && <div className="month-score"><Arc value={score} label={`Score do mês: ${score} de 100`} unit="" /><span className="s">score do mês</span></div>}
       </div>
@@ -761,7 +761,7 @@ export function ExpenseSheet({ init }: { init?: ExpenseInit } = {}) {
       {more && day === 'outro' && <input className="field" type="date" aria-label="Dia da despesa" max={todayStr()} value={date} onChange={(e) => setDate(e.target.value)} />}
       {!incoming && <label className="rcpt-pick press" aria-busy={qrBusy}>
         <input type="file" accept="image/*,application/pdf" hidden onChange={(e) => { fromQr(e.target.files?.[0] ?? null); e.target.value = ''; }} />
-        <Icon n="cam" s={18} /><span>{qrBusy ? 'A ler…' : rfile ? 'Fatura junta · trocar' : cat === 'Supermercado' ? 'Juntar a fatura: foto ou PDF (lê os produtos)' : 'Juntar a fatura: foto ou PDF'}</span>{rfile && !qrBusy && <Icon n="check" s={16} />}
+        <Icon n="cam" s={18} /><span>{qrBusy ? <span className="shimmer">A ler…</span> : rfile ? 'Fatura junta · trocar' : cat === 'Supermercado' ? 'Juntar a fatura: foto ou PDF (lê os produtos)' : 'Juntar a fatura: foto ou PDF'}</span>{rfile && !qrBusy && <Icon n="check" s={16} />}
       </label>}
       {!incoming && !rfile && <PasteButton onFile={(f) => void fromQr(f)} onNone={(w) => setErr(w)} />}
       <div className="save-two">
@@ -996,7 +996,7 @@ export function Ledger({ embedded, bare }: { embedded?: boolean; bare?: boolean 
     <>
       {!embedded && <Top title="Entre nós" />}
       {!bare && <>
-      <div className="swap"><p className="xl"><CountUp to={Math.abs(L.v)} fmt={(v) => eur(v)} /><small>€</small></p><p className="s" style={{ marginTop: 8 }}>{L.even ? 'Estão quites' : L.v > 0 ? `Adiantaste a mais (o combinado é ${Math.round(myShare * 100)}/${100 - Math.round(myShare * 100)})` : `${partner.name} adiantou a mais (o combinado é ${Math.round(myShare * 100)}/${100 - Math.round(myShare * 100)})`}</p></div>
+      <div className="swap"><p className="xl"><Odometer inline value={eur(Math.abs(L.v))} /><small>€</small></p><p className="s" style={{ marginTop: 8 }}>{L.even ? 'Estão quites' : L.v > 0 ? `Adiantaste a mais (o combinado é ${Math.round(myShare * 100)}/${100 - Math.round(myShare * 100)})` : `${partner.name} adiantou a mais (o combinado é ${Math.round(myShare * 100)}/${100 - Math.round(myShare * 100)})`}</p></div>
       <Hint show={seen < 3}>{`Quanto cada um adiantou face ao combinado (${pct}/${100 - pct}). Não é uma dívida: é só para o esforço ficar bem repartido.`}</Hint>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
         <div style={{ display: 'grid', placeItems: 'center', padding: '4px 0 0', color: 'var(--ink)' }}>
