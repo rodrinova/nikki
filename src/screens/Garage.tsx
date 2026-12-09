@@ -249,7 +249,7 @@ function FuelPhotos({ f, set, last, onAmount }: { f: CarEntry; set: (f: CarEntry
         <button type="button" className="tb quiet press" onClick={() => apply('talao', 'GALP\nGasoleo 34,66 L x 1,789 €/L\nTOTAL 62,00 €')}>Talão de exemplo</button>
         <button type="button" className="tb quiet press" onClick={() => apply('km', `TRIP A 412.3\nODO ${(last ?? 48000) + 640} km`)}>Km de exemplo</button>
       </div>}
-      {said && <p className="s" aria-live="polite">{said}</p>}
+      {said && <p className={`s${busy ? ' shimmer' : ''}`} aria-live="polite">{said}</p>}
     </div>
   );
 }

@@ -312,7 +312,7 @@ export function N2Money({ bare }: { bare?: boolean } = {}) {
         <section className="dayc eq-card" aria-label="Equilíbrio entre vocês">
           <div className="eq-face"><Whiskers lean={L?.lean ?? 0} h={84} label={L?.lead ?? ''} /></div>
           <span className="eq-lead">{L?.lead ?? '—'}</span>
-          {L && !L.even && <span className="dayc-v" style={{ justifyContent: 'center' }}><span>{eur(Math.abs(L.v), 0)}</span><small>€</small></span>}
+          {L && !L.even && <span className="dayc-v" style={{ justifyContent: 'center' }}><Odometer value={eur(Math.abs(L.v), 0)} /><small>€</small></span>}
           <span className="dayc-l">Os bigodes crescem para o lado de quem adiantou mais.</span>
           <div className="v3-embed eq-list"><Ledger embedded bare /></div>
         </section>

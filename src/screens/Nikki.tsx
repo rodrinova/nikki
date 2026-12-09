@@ -121,7 +121,7 @@ export function NikkiScreen() {
             )}
           </div>
         ))}
-        {thinking && <div className="nikki-msg her think" role="status"><Face h={18} mode="busy" label="A Nikki está a pensar" /></div>}
+        {thinking && <div className="nikki-msg her think" role="status"><Face h={18} mode="busy" label="A Nikki está a pensar" /><span className="shimmer s" aria-hidden="true">a pensar…</span></div>}
         <div ref={end} />
       </div>
       <form className="say nikki-in" onSubmit={send} autoComplete="off">

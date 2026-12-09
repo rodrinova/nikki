@@ -120,7 +120,7 @@ export function GroceryReport() {
           <div key={t.title} className="tile card gr-tip"><span className="l">{t.title}</span><span className="s">{t.text}</span>{t.saving ? <span className="pill">~{eur(Math.round(t.saving * 100_000), 0)} €/mês</span> : null}</div>
         ))}</div>}
         {why && <p className="s">{why}</p>}
-        <button className="btn quiet wide press" disabled={busy || !r.products.length} onClick={ask}>{busy ? 'A pensar…' : tips ? 'Pedir conselhos novos' : 'Pedir conselhos'} <Icon n="arrow" s={20} /></button>
+        <button className="btn quiet wide press" disabled={busy || !r.products.length} onClick={ask}>{busy ? <span className="shimmer">A pensar…</span> : tips ? 'Pedir conselhos novos' : 'Pedir conselhos'} <Icon n="arrow" s={20} /></button>
         <p className="s">A IA só recebe este resumo (gastos, lojas e produtos), nunca as faturas.</p>
       </section>
     </>
