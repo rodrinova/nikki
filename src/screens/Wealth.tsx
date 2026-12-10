@@ -701,7 +701,9 @@ function Inventory() {
     let posSaved = 0;
     async function savePositions(assetId: string, ps: ReadPosition[]) {
       if (!ps.length) return;
-      const hs = await supabase.from('holdings').upsert(ps.map((p) => ({ household_id: house!.id, asset_id: assetId, key: secKey(p), name: p.name, isin: p.isin, ticker: p.ticker, kind: p.kind })), { onConflict: 'asset_id,key' }).select('id, key');
+      // O mesmo ativo duas vezes no print (dois blocos, duas compras): uma posição só.
+      const uniq = [...new Map(ps.map((p) => [secKey(p), p])).values()];
+      const hs = await supabase.from('holdings').upsert(uniq.map((p) => ({ household_id: house!.id, asset_id: assetId, key: secKey(p), name: p.name, isin: p.isin, ticker: p.ticker, kind: p.kind })), { onConflict: 'asset_id,key' }).select('id, key');
       if (hs.error) { err = hs.error.message; return; }
       const idOf = new Map((hs.data as { id: string; key: string }[]).map((h) => [h.key, h.id]));
       // Duas linhas com a mesma chave na mesma conta (ex.: o mesmo ETF em dois blocos do print) somam-se.
@@ -715,6 +717,8 @@ function Inventory() {
       const r = await supabase.from('assets').insert({ household_id: house.id, owner_id: x.shared && partner ? null : me.id, name: x.name.trim().slice(0, 60), kind: x.kind, expected_return: x.rate ?? RETURN[x.kind], return_set_at: x.rate !== null || !yields(x.kind) ? new Date().toISOString() : null, role: null, invested: liqOf(x.kind) !== 'out' }).select('id').single();
       if (r.error) { err = r.error.message; continue; }
       const newId = (r.data as { id: string }).id;
+      // Já existe: sai da lista logo, para um segundo «Guardar» (depois de um erro) não a criar outra vez.
+      setNews((l) => l.filter((y) => y.key !== x.key));
       const s2 = await supabase.from('asset_snapshots').upsert({ asset_id: newId, household_id: house.id, on_date: today, value: parseBalance(x.value)! }, { onConflict: 'asset_id,on_date' });
       if (s2.error) err = s2.error.message;
       await savePositions(newId, x.positions);
