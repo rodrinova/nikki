@@ -544,15 +544,32 @@ function Assets({ w }: { w: W }) {
 type ReadLine = { label: string; value: number; rate: number | null; kind: string; match: string | null; positions?: ReadPosition[] };
 type NewAcc = { key: string; on: boolean; name: string; value: string; kind: AssetKind; rate: number | null; shared: boolean; positions: ReadPosition[] };
 
-/** Reduz uma imagem (no máximo 1600 px de altura ou largura) e devolve-a em base64, para os prints irem leves. */
+/**
+ * Reduz uma imagem (no máximo 1600 px de altura ou largura) e devolve-a em base64, para os prints irem leves. Uma de
+ * cada vez e a libertar a memória logo a seguir: no iPhone, muitas imagens grandes ao mesmo tempo esgotam a memória.
+ */
 async function shrink(f: File): Promise<{ media_type: string; data: string }> {
-  const bmp = await createImageBitmap(f);
-  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  let src: ImageBitmap | HTMLImageElement, w: number, h: number, url = '';
+  try {
+    const bmp = await createImageBitmap(f);
+    src = bmp; w = bmp.width; h = bmp.height;
+  } catch {
+    // Sem createImageBitmap (ou se falhar com este formato): pela imagem normal.
+    url = URL.createObjectURL(f);
+    const img = new Image();
+    await new Promise<void>((ok, ko) => { img.onload = () => ok(); img.onerror = () => ko(new Error('imagem')); img.src = url; });
+    src = img; w = img.naturalWidth; h = img.naturalHeight;
+  }
+  const k = Math.min(1, 1600 / Math.max(w, h));
   const c = document.createElement('canvas');
-  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
-  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
-  const url = c.toDataURL('image/jpeg', 0.8);
-  return { media_type: 'image/jpeg', data: url.slice(url.indexOf(',') + 1) };
+  c.width = Math.round(w * k); c.height = Math.round(h * k);
+  c.getContext('2d')!.drawImage(src, 0, 0, c.width, c.height);
+  const out = c.toDataURL('image/jpeg', 0.8);
+  if ('close' in src) src.close();
+  if (url) URL.revokeObjectURL(url);
+  c.width = 0; c.height = 0;
+  if (!out.startsWith('data:image/jpeg')) throw new Error('imagem');
+  return { media_type: 'image/jpeg', data: out.slice(out.indexOf(',') + 1) };
 }
 
 /** «Quanto rende por ano?»: escolhe-se num toque. «Não sei» usa o habitual para esse tipo. */
@@ -612,20 +629,22 @@ function Inventory() {
   const [said, setSaid] = useState('');
   const file = useRef<HTMLInputElement>(null);
 
-  // Os prints vão juntos (até 20 num pedido, para o Claude ver tudo de uma vez e não repetir contas); com mais, vão
-  // em grupos de 20 e as linhas com o mesmo nome juntam-se (as posições somam-se pela chave do ativo).
+  // Os prints vão em grupos de 10 (pedidos leves, que o iPhone aguenta), preparados um a um; as linhas com o mesmo nome
+  // de grupos diferentes juntam-se (as posições somam-se pela chave do ativo).
   async function readPrints(files: File[]) {
     const imgs = files.filter((f) => f.type.startsWith('image/')).slice(0, 60);
     if (!imgs.length || !house) return;
     const groups: File[][] = [];
-    for (let i = 0; i < imgs.length; i += 20) groups.push(imgs.slice(i, i + 20));
+    for (let i = 0; i < imgs.length; i += 10) groups.push(imgs.slice(i, i + 10));
     setBusy(true);
     const lines: ReadLine[] = [];
-    let fail = '';
+    let fail = '', skipped = 0;
     try {
       for (let g = 0; g < groups.length; g++) {
         setSaid(imgs.length === 1 ? 'A ler o print…' : groups.length > 1 ? `A ler ${imgs.length} prints (parte ${g + 1} de ${groups.length})…` : `A ler ${imgs.length} prints…`);
-        const images = await Promise.all(groups[g].map(shrink));
+        const images: { media_type: string; data: string }[] = [];
+        for (const f of groups[g]) { try { images.push(await shrink(f)); } catch { skipped++; } }
+        if (!images.length) continue;
         const { data, error } = await supabase.functions.invoke('wealth-read', { body: { casa: house.id, images } });
         const got = (data?.lines ?? []) as ReadLine[];
         if (error || !got.length) { fail = data?.error ?? 'Não deu para ler uma parte dos prints.'; continue; }
@@ -639,7 +658,7 @@ function Inventory() {
           same.positions = [...(same.positions ?? []), ...(l.positions ?? []).filter((p) => !keys.has(secKey(p)))];
         }
       }
-      if (!lines.length) { setSaid(fail || 'Não deu para ler. Escreve os valores à mão.'); return; }
+      if (!lines.length) { setSaid(fail || (skipped ? `Não consegui abrir ${skipped === imgs.length ? 'os prints' : `${skipped} dos prints`}. Tenta com menos de cada vez.` : 'Não deu para ler. Escreve os valores à mão.')); return; }
       const v: Record<string, string> = {}, r: Record<string, { rate: number | null }> = {}, ps: Record<string, ReadPosition[]> = {}, add: NewAcc[] = [];
       for (const l of lines) {
         const id = matchAccount(l, mine);
@@ -651,8 +670,8 @@ function Inventory() {
       // A taxa que o print mostra entra como resposta (pode mudar-se).
       setRates((x) => ({ ...x, ...Object.fromEntries(Object.entries(r).filter(([, y]) => y.rate !== null).map(([k, y]) => [k, y.rate!])) }));
       const n = Object.keys(v).length, np = lines.reduce((t, l) => t + (l.positions?.length ?? 0), 0);
-      setSaid(`Li ${imgs.length} ${imgs.length === 1 ? 'print' : 'prints'}: ${n ? `${n} ${n === 1 ? 'valor' : 'valores'}` : ''}${n && add.length ? ' e ' : ''}${add.length ? `${add.length} ${add.length === 1 ? 'conta nova' : 'contas novas'}` : ''}${np ? `, com ${np} ${np === 1 ? 'posição' : 'posições'} lá dentro` : ''}. Confere e guarda.${fail ? ` (${fail})` : ''}`);
-    } catch { setSaid('Não deu para ler. Escreve os valores à mão.'); }
+      setSaid(`Li ${imgs.length} ${imgs.length === 1 ? 'print' : 'prints'}: ${n ? `${n} ${n === 1 ? 'valor' : 'valores'}` : ''}${n && add.length ? ' e ' : ''}${add.length ? `${add.length} ${add.length === 1 ? 'conta nova' : 'contas novas'}` : ''}${np ? `, com ${np} ${np === 1 ? 'posição' : 'posições'} lá dentro` : ''}. Confere e guarda.${skipped ? ` (${skipped} ${skipped === 1 ? 'print não abriu' : 'prints não abriram'}: junta-${skipped === 1 ? 'o' : 'os'} outra vez.)` : ''}${fail ? ` (${fail})` : ''}`);
+    } catch (e) { setSaid(`Não deu para ler (${e instanceof Error ? e.message : 'erro'}). Tenta com menos prints de cada vez.`); }
     finally { setBusy(false); }
   }
   useEffect(() => {
