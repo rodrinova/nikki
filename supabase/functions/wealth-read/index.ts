@@ -15,7 +15,7 @@ const KIND_LIST = Object.entries(KINDS).map(([k, v]) => `${k} (${v.name})`).join
 const prompt = (accounts: string) => `Estas imagens são capturas de ecrã de apps de bancos e corretoras portuguesas (CGD, Millennium, Santander,
 Novo Banco, BPI, Moey, ActivoBank, Revolut, Trade Republic, XTB, DEGIRO, Interactive Brokers, Aforronet/Certificados de Aforro…).
 Encontra cada conta, depósito, certificado ou investimento que tenha um saldo ou valor atual e devolve só JSON, com uma linha por conta:
-- "label": o nome como aparece (ex.: «Conta Poupança Mais», «iShares Core MSCI World», «Certificados de Aforro Série F»);
+- "label": «<Plataforma> - <conta>» (ver abaixo como reconhecer cada app); num banco sem regras abaixo, o nome como aparece;
 - "value": o valor atual em euros (saldo disponível ou valor de mercado; nunca o valor investido, ganhos ou variações);
 - "rate": a taxa anual que o print mostre para essa conta (TANB, TAEB, juro, «remuneração»), em %; null se não aparecer;
 - "kind": o tipo mais provável, um destes: ${KIND_LIST};
@@ -38,6 +38,42 @@ Dinheiro e investimentos da mesma plataforma são SEMPRE duas linhas: o dinheiro
 linha «<Plataforma> - Dinheiro» (kind remunerada, ou ordem se não render juros) e os investimentos noutra,
 «<Plataforma> - Investimentos» (com as posições). A cripto, quando a app a mostra à parte, é uma terceira linha
 «<Plataforma> - Cripto» (kind cripto). Nunca somes o dinheiro ao valor dos investimentos.
+COMO RECONHECER CADA APP (cada print é de UMA plataforma; descobre-a pelo aspeto desse print, nunca pelos outros):
+- Revolut: barra de baixo «Home · Invest · Payments · Crypto · RevPoints». Na Home, cada conta/cofre é um ecrã com o nome
+  por cima do saldo («Personal · EUR», «MINI», «OA», «Instant Access Savings» com a TANB): uma linha por cada, com esse nome
+  («Revolut - Personal», «Revolut - MINI», «Revolut - Instant Access Savings»). «Invest» → «Brokerage account» (o total inclui
+  o «Cash balance»): linha «Revolut - Investimentos». «Crypto» → «Main»: linha «Revolut - Cripto»; «Locked Earning» (cripto
+  em staking): linha «Revolut - Locked Earning», kind cripto. Nas posições, a percentagem vermelha/verde ao lado do valor é o
+  ganho desde a compra (▼ = perda): calcula "gain" = valor − valor/(1+pct) (com pct negativo nas perdas).
+- Trading 212: logótipo «Λ» azul e título «INVEST» ou «CRYPTO» no topo. «MAIN POT» é dinheiro com juros: linha
+  «Trading 212 - Dinheiro» (kind remunerada), mesmo que esteja no ecrã INVEST. «INVESTMENTS»: linha «Trading 212 - Investimentos».
+  «CRYPTO»: linha «Trading 212 - Cripto» (o CASH desse ecrã, se > 0, vai para «Trading 212 - Dinheiro»). Cada posição mostra
+  a quantidade e o ticker («38.84 VWCE») e o ganho desde a compra («−€50.12 (0.77%)»: o sinal e a cor dizem se é perda).
+- Trade Republic: fundo preto, separadores «Wealth | Cash». «Cash» → «Available»: linha «Trade Republic - Dinheiro» (o
+  «Interest» é o juro já recebido, não é a taxa nem um saldo). «Wealth» → «Investments» com «Since buy»: linha
+  «Trade Republic - Investimentos»; o número a verde/vermelho à direita é o ganho desde a compra e o valor cinzento por baixo
+  do nome é o valor da posição. Os «Savings Plans» são o valor do plano mensal, não um saldo: ignora.
+- XTB: separadores «Open · Pending · Closed · Cash operations», etiqueta «Stock»/«ETF» ao lado do nome, linhas «quantidade @
+  preço médio», o valor à direita e por baixo o ganho («1 954.87 (207.72%)»; com «-» é perda). Ações: linha «XTB - Ações».
+  Planos de investimento da XTB (ecrãs com um nome próprio no topo, como «USA \\ S&P500», «World + USA \\ Tech»,
+  «IND \\ MSCI», «RodriCR ETF», e separadores «Overview · Performance · Closed positions», linhas «Current x% (Target y%)»
+  e uma linha «Cash»): TODOS os planos são UMA conta, «XTB - ETF» (kind etf). O valor da conta é a soma dos planos: o total
+  de cada plano («6 683.44 EUR») ou, se o total não estiver no print, a soma das posições e do Cash desse plano. As posições
+  de todos os planos entram juntas; o mesmo ETF em dois planos (ex.: NASDAQ 100, Core S&P 500) é uma posição só, com os
+  valores e os ganhos somados. Nunca chames Trade Republic a um ecrã da XTB.
+REGRAS DE LEITURA:
+- Lê TODAS as linhas de cada print, até à última visível (meio cortada também, se o valor se ler).
+- Vários prints da mesma lista (deslizar para baixo) continuam-se: junta tudo numa conta e não repitas a linha que aparece
+  em dois prints (a mesma posição com o mesmo valor ou quase).
+- O ticker é o que está escrito no print (VWCE é o Vanguard All-World Acc; VWRP é outro). Não troques tickers.
+- O "value" de uma conta de investimento é o total que a app mostra para essa conta (com o dinheiro por investir); se não
+  houver total, é a soma das posições.
+- Nunca juntes duas plataformas na mesma linha, nem somes contas diferentes. Antes de responder, confirma: cada linha tem
+  o nome de UMA plataforma, e o valor de cada conta é o que essa plataforma mostra (não a soma com outra).
+- Nomes dos ETF nas apps: «FTSE All-World USD (Acc)» na Trade Republic e «Vanguard FTSE All-World (Acc)» noutras são o
+  mesmo fundo (ISIN IE00BK5BQT80; tickers VWCE/VWRA). «Core S&P 500» é o iShares Core S&P 500 (ISIN IE00B5BMR087),
+  «NASDAQ 100» da iShares é o IE00B53SZB19, «Core MSCI World» é o IE00B4L5Y983, «MSCI World Information Tech» da Xtrackers
+  é o IE00BM67HT60 (XDWT). Usa estes ISIN quando o nome bater; nos outros, só com certeza.
 Não inventes contas: só o que se lê nas imagens. Se a mesma conta aparecer em várias imagens, uma linha só.
 Ignora cartões de crédito, empréstimos, movimentos e totais gerais da app.
 As contas que já existem (com as posições que já se conhecem):
