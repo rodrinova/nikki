@@ -151,6 +151,7 @@ export const MAP: MapZone[] = [
       { n: 'Evolução do património', how: 'gráfico; dois dedos para aproximar; 3M, 6M, Tudo' },
     ], sub: [
       { n: 'Saúde financeira', via: 'Património → cartão «Saúde financeira»', fns: [{ n: 'Os dois fundos e os três níveis' }, { n: 'Dizer onde está cada fundo' }, { n: 'Próximos passos' }] },
+      { n: 'A carteira', to: '/patrimonio/carteira', via: 'Património → A carteira', fns: [{ n: 'Ver o mesmo ativo de todas as plataformas junto', how: '«Por ativo»; toca para abrir' }, { n: 'Ver plataforma a plataforma', how: '«Por plataforma»' }, { n: 'Ganho desde a compra', how: 'quando os prints mostram o valor investido' }, { n: 'Análise da carteira feita por IA', how: '«Analisar a minha carteira»; uma por mês chega sozinha' }] },
       { n: 'Contas e investimentos', to: '/patrimonio/ativos', via: 'Património → Contas e investimentos', fns: [{ n: 'Juntar e editar uma conta' }, { n: 'Ver de quando é cada valor' }, { n: 'Dizer de quem é e se é um fundo' }, { n: 'Corrigir um valor antigo' }] },
       { n: 'Atualizar valores', to: '/patrimonio/atualizar', via: 'Património → Atualizar valores', fns: [{ n: 'Escrever os valores de todas as contas de uma vez' }, { n: 'Colar prints do banco', how: 'o Claude lê os saldos; tu confirmas' }, { n: 'Dizer quanto rende uma conta', how: 'a NIKKI pergunta na dúvida' }] },
       { n: 'Rendimentos', to: '/patrimonio/rendimentos', via: 'Património → Rendimentos', fns: [{ n: 'Dizer quanto entra' }, { n: 'Registar uma entrada', how: '«Registar entrada»' }] },

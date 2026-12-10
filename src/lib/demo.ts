@@ -65,7 +65,7 @@ function seed() {
     memberships: [{ household_id: H, profile_id: R, role: 'admin', joined_at: ago(210) }, { household_id: H, profile_id: I, role: 'member', joined_at: ago(209) }, { household_id: H, profile_id: M, role: 'staff', joined_at: ago(69) }],
     household_modules: [['contas', 210], ['compras', 210], ['agenda', 210], ['casa', 210], ['housekeeping', 70], ['garagem', 45], ['ginasio', 120], ['objetivos', 20], ['patrimonio', 120], ['eventos', 30]].map(([m, d]) => ({ household_id: H, module: m, enabled_at: ago(d as number), enabled_by: R })),
     share_ratios: [{ household_id: H, profile_a: R, profile_b: I, ratio_a: 0.5 }],
-    invites: [], tickets: [], goals: [], assets: [], asset_snapshots: [], incomes: [], cars: [], car_logs: [], homes: [], bills: [], bill_payments: [], chores: [], chore_logs: [], todos: [], warranties: [], calendar_links: [], housekeeping: [], hk_tasks: [], hk_log: [], hk_messages: [], hk_paid: [], gym_fields: [], gym_prefs: [], gym_assessments: [],
+    invites: [], tickets: [], goals: [], assets: [], asset_snapshots: [], holdings: [], holding_snapshots: [], portfolio_reviews: [], incomes: [], cars: [], car_logs: [], homes: [], bills: [], bill_payments: [], chores: [], chore_logs: [], todos: [], warranties: [], calendar_links: [], housekeeping: [], hk_tasks: [], hk_log: [], hk_messages: [], hk_paid: [], gym_fields: [], gym_prefs: [], gym_assessments: [],
     expenses: [], transfers: [], deadlines: [], shopping_items: [], events: [], xmas_gifts: [], gift_ideas: [], calendar_feeds: [],
     salvage_cars: [], salvage_logs: [], salvage_links: [], salvage_settings: [], receipt_items: [], expense_drafts: [], capture_tokens: [],
   };
@@ -396,6 +396,23 @@ function persona(db: Record<string, Row[]>, today: string) {
   gone('assets', (a) => dropA.has(a.id)); gone('asset_snapshots', (s) => dropA.has(s.asset_id));
   const byId = new Map(db.assets.map((a) => [a.id, VAL[a.name]]));
   for (const sn of db.asset_snapshots) { const k = byId.get(sn.asset_id); if (k) sn.value = (Number(sn.value) * k).toFixed(2); }
+  // A carteira: o mesmo ETF em duas plataformas, uma ação e cripto, com o custo de compra (para se ver o ganho).
+  {
+    const acc = (n: string) => db.assets.find((a) => a.name === n)?.id;
+    const tr = uid(); db.assets.push({ id: tr, household_id: H, owner_id: 'demo-rodrigo', name: 'Trade Republic', kind: 'etf', expected_return: 6, role: null, invested: true, archived: false, created_at: ago(120) });
+    const last = addDays(today, -9);
+    db.asset_snapshots.push({ asset_id: tr, household_id: H, on_date: last, value: '4180.00', created_at: ago(9) });
+    const pos = (asset: string | undefined, name: string, isin: string | null, ticker: string | null, kind: string, value: number, cost: number | null) => {
+      if (!asset) return; const id = uid();
+      db.holdings.push({ id, household_id: H, asset_id: asset, key: isin ? `isin:${isin}` : `tk:${ticker}`, name, isin, ticker, kind, created_at: ago(60) });
+      db.holding_snapshots.push({ holding_id: id, household_id: H, on_date: last, value: value.toFixed(2), cost: cost === null ? null : cost.toFixed(2), qty: null, created_at: ago(9) });
+    };
+    pos(acc('ETF MSCI World'), 'iShares Core MSCI World UCITS ETF (Acc)', 'IE00B4L5Y983', 'EUNL', 'etf', 6080, 5100);
+    pos(tr, 'iShares Core MSCI World', null, 'EUNL', 'etf', 2300, 2050);
+    pos(tr, 'Vanguard S&P 500 UCITS ETF (Acc)', 'IE00BFMXXD54', 'VUAA', 'etf', 1150, 980);
+    pos(tr, 'Bitcoin', null, 'BTC', 'cripto', 480, 610);
+    pos(tr, 'Apple', 'US0378331005', 'AAPL', 'acoes', 210, 170);
+  }
   // Salários líquidos (14 meses) e subsídio de alimentação.
   for (const i of db.incomes) {
     if (i.kind === 'salario') i.amount = i.profile_id === 'demo-rodrigo' ? '1450.00' : '1250.00';
@@ -830,10 +847,26 @@ export function createDemoClient(opts: { visit?: boolean } = {}) {
         if (name === 'wealth-read') {
           const id = (n: string) => db.assets.find((a) => a.name === n && !a.archived)?.id ?? null;
           return { data: { lines: [
-            { label: 'iShares Core MSCI World', value: 6240.55, rate: null, kind: 'etf', match: id('ETF MSCI World') },
+            { label: 'XTB - ETF', value: 6240.55, rate: null, kind: 'etf', match: id('ETF MSCI World'), positions: [{ name: 'iShares Core MSCI World UCITS ETF (Acc)', isin: 'IE00B4L5Y983', ticker: 'EUNL', kind: 'etf', value: 6240.55, cost: 5100, qty: 62 }] },
             { label: 'Conta Poupança', value: 2990, rate: 2.25, kind: 'remunerada', match: id('Conta poupança') },
             { label: 'Depósito a Prazo 12 meses', value: 3000, rate: 2.1, kind: 'prazo', match: null },
           ] }, error: null };
+        }
+        // A análise da carteira: na demonstração, uma análise de exemplo (marcada como feita por IA).
+        if (name === 'portfolio-review') {
+          if (b.trigger === 'mensal' && db.portfolio_reviews.length) return { data: { skipped: true }, error: null };
+          const row = { id: uid(), household_id: H, profile_id: me, created_at: new Date().toISOString(), trigger: b.trigger === 'mensal' ? 'mensal' : 'pedido', model: 'claude-sonnet-5-5',
+            basis: { on: todayStr(), total: 13800, detailed: 10220, gain: 1530, pct: 0.17, positions: [], undetailed: [] },
+            review: { resumo: 'Uma carteira simples e sobretudo de ETF globais, com o mesmo MSCI World em duas plataformas. A base está boa; o que mais pesa são as repetições e os 5% em cripto, que já está a perder.',
+              pontos: [
+                { tipo: 'bom', titulo: 'ETF globais como base', texto: 'Cerca de 80% está em ETF de índice largos: diversificado e barato. É o tipo de base que se deixa trabalhar anos.' },
+                { tipo: 'atencao', titulo: 'MSCI World e S&P 500 sobrepõem-se', texto: 'O MSCI World já tem perto de 70% em empresas dos EUA; o S&P 500 por cima aumenta esse peso. Não é errado, mas convém saber que a aposta nos EUA é grande.' },
+                { tipo: 'ideia', titulo: 'O mesmo ETF em duas plataformas', texto: 'O MSCI World está na XTB e na Trade Republic. Juntar numa só pode simplificar as contas e o IRS; vender para mudar realiza mais-valias, por isso pode valer mais pôr só as compras novas numa delas.' },
+                { tipo: 'atencao', titulo: 'Cripto: pequena, mas volátil', texto: 'São 480 € (cerca de 5%) e estão 130 € abaixo do que custaram. Se a ideia é manter, convém que seja dinheiro que pode descer muito sem tirar o sono.' },
+              ],
+              perguntas: ['Para quando é este dinheiro: mais de 10 anos, ou há um objetivo antes?', 'A Apple é uma aposta consciente ou ficou de uma compra antiga?'] } };
+          db.portfolio_reviews.unshift(row);
+          return { data: { review: row }, error: null };
         }
         if (name === 'receipt-read') { const e = db.expenses.find((x) => x.id === b.expense_id); if (e) e.receipt_read_at = new Date().toISOString(); return { data: { items: 0 }, error: null }; }
         return { data: { ok: true }, error: null };
