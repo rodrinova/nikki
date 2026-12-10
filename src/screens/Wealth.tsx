@@ -544,14 +544,14 @@ function Assets({ w }: { w: W }) {
 type ReadLine = { label: string; value: number; rate: number | null; kind: string; match: string | null; positions?: ReadPosition[] };
 type NewAcc = { key: string; on: boolean; name: string; value: string; kind: AssetKind; rate: number | null; shared: boolean; positions: ReadPosition[] };
 
-/** Reduz uma imagem (no máximo 1600 px) e devolve-a em base64, para os prints irem leves. */
+/** Reduz uma imagem (no máximo 1600 px de altura ou largura) e devolve-a em base64, para os prints irem leves. */
 async function shrink(f: File): Promise<{ media_type: string; data: string }> {
   const bmp = await createImageBitmap(f);
   const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
   const c = document.createElement('canvas');
   c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
   c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
-  const url = c.toDataURL('image/jpeg', 0.85);
+  const url = c.toDataURL('image/jpeg', 0.8);
   return { media_type: 'image/jpeg', data: url.slice(url.indexOf(',') + 1) };
 }
 
@@ -612,15 +612,34 @@ function Inventory() {
   const [said, setSaid] = useState('');
   const file = useRef<HTMLInputElement>(null);
 
+  // Os prints vão juntos (até 20 num pedido, para o Claude ver tudo de uma vez e não repetir contas); com mais, vão
+  // em grupos de 20 e as linhas com o mesmo nome juntam-se (as posições somam-se pela chave do ativo).
   async function readPrints(files: File[]) {
-    const imgs = files.filter((f) => f.type.startsWith('image/')).slice(0, 8);
+    const imgs = files.filter((f) => f.type.startsWith('image/')).slice(0, 60);
     if (!imgs.length || !house) return;
-    setBusy(true); setSaid(imgs.length === 1 ? 'A ler o print…' : `A ler ${imgs.length} prints…`);
+    const groups: File[][] = [];
+    for (let i = 0; i < imgs.length; i += 20) groups.push(imgs.slice(i, i + 20));
+    setBusy(true);
+    const lines: ReadLine[] = [];
+    let fail = '';
     try {
-      const images = await Promise.all(imgs.map(shrink));
-      const { data, error } = await supabase.functions.invoke('wealth-read', { body: { casa: house.id, images } });
-      const lines = (data?.lines ?? []) as ReadLine[];
-      if (error || !lines.length) { setSaid(data?.error ?? 'Não deu para ler. Escreve os valores à mão.'); return; }
+      for (let g = 0; g < groups.length; g++) {
+        setSaid(imgs.length === 1 ? 'A ler o print…' : groups.length > 1 ? `A ler ${imgs.length} prints (parte ${g + 1} de ${groups.length})…` : `A ler ${imgs.length} prints…`);
+        const images = await Promise.all(groups[g].map(shrink));
+        const { data, error } = await supabase.functions.invoke('wealth-read', { body: { casa: house.id, images } });
+        const got = (data?.lines ?? []) as ReadLine[];
+        if (error || !got.length) { fail = data?.error ?? 'Não deu para ler uma parte dos prints.'; continue; }
+        for (const l of got) {
+          const same = lines.find((x) => (x.match && x.match === l.match) || (!x.match && !l.match && norm(x.label) === norm(l.label)));
+          if (!same) { lines.push({ ...l, positions: l.positions ?? [] }); continue; }
+          // A mesma conta em dois grupos: fica o valor maior e as posições de ambos (sem repetir o mesmo ativo).
+          same.value = Math.max(same.value, l.value);
+          same.rate = same.rate ?? l.rate;
+          const keys = new Set((same.positions ?? []).map(secKey));
+          same.positions = [...(same.positions ?? []), ...(l.positions ?? []).filter((p) => !keys.has(secKey(p)))];
+        }
+      }
+      if (!lines.length) { setSaid(fail || 'Não deu para ler. Escreve os valores à mão.'); return; }
       const v: Record<string, string> = {}, r: Record<string, { rate: number | null }> = {}, ps: Record<string, ReadPosition[]> = {}, add: NewAcc[] = [];
       for (const l of lines) {
         const id = matchAccount(l, mine);
@@ -632,7 +651,7 @@ function Inventory() {
       // A taxa que o print mostra entra como resposta (pode mudar-se).
       setRates((x) => ({ ...x, ...Object.fromEntries(Object.entries(r).filter(([, y]) => y.rate !== null).map(([k, y]) => [k, y.rate!])) }));
       const n = Object.keys(v).length, np = lines.reduce((t, l) => t + (l.positions?.length ?? 0), 0);
-      setSaid(`Li ${n} ${n === 1 ? 'valor' : 'valores'}${add.length ? ` e ${add.length} ${add.length === 1 ? 'conta nova' : 'contas novas'}` : ''}${np ? `, com ${np} ${np === 1 ? 'posição' : 'posições'} lá dentro` : ''}. Confere e guarda.`);
+      setSaid(`Li ${imgs.length} ${imgs.length === 1 ? 'print' : 'prints'}: ${n ? `${n} ${n === 1 ? 'valor' : 'valores'}` : ''}${n && add.length ? ' e ' : ''}${add.length ? `${add.length} ${add.length === 1 ? 'conta nova' : 'contas novas'}` : ''}${np ? `, com ${np} ${np === 1 ? 'posição' : 'posições'} lá dentro` : ''}. Confere e guarda.${fail ? ` (${fail})` : ''}`);
     } catch { setSaid('Não deu para ler. Escreve os valores à mão.'); }
     finally { setBusy(false); }
   }
