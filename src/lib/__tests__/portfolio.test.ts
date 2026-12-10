@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { byKind, cleanPosition, currentPositions, groupBySecurity, perf, secKey, type HoldingRow } from '../portfolio';
+import { wholeKind, byKind, cleanPosition, currentPositions, groupBySecurity, perf, secKey, type HoldingRow } from '../portfolio';
 
 const h = (id: string, asset_id: string, name: string, isin: string | null, ticker: string | null, kind = 'etf'): HoldingRow => ({ id, asset_id, key: secKey({ isin, ticker, name }), name, isin, ticker, kind });
 
@@ -46,5 +46,13 @@ describe('carteira', () => {
     expect(cleanPosition({ name: 'Bitcoin', kind: 'cripto', value: 1200, gain: 200 })).toMatchObject({ name: 'Bitcoin', cost: 1000, kind: 'cripto', isin: null });
     expect(cleanPosition({ name: 'X', value: -1 })).toBeNull();
     expect(cleanPosition({ name: 'Y', value: 10, kind: 'bolachas', isin: 'IE00BK5BQT80' })).toMatchObject({ kind: 'outro', isin: 'IE00BK5BQT80' });
+  });
+  it('certificados, depósitos, PPR e salvados entram inteiros na carteira', () => {
+    expect(wholeKind('aforro')).toBe('garantido');
+    expect(wholeKind('prazo')).toBe('garantido');
+    expect(wholeKind('ppr')).toBe('ppr');
+    expect(wholeKind('outro', 'salvados')).toBe('salvados');
+    expect(wholeKind('etf')).toBeNull();
+    expect(wholeKind('remunerada')).toBeNull();
   });
 });

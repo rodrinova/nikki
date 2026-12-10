@@ -16,7 +16,7 @@ import { Top, Hint } from './Home';
 import { Arc } from '@/ui/Arc';
 import { TimeChart } from '@/ui/TimeChart';
 import { Odometer } from '@/n2/Odometer';
-import { byKind, currentPositions, groupBySecurity, perf, POS_KIND, secKey, type Group, type PosKind, type Position, type ReadPosition } from '@/lib/portfolio';
+import { byKind, currentPositions, groupBySecurity, perf, POS_KIND, secKey, wholeKind, type Group, type PosKind, type Position, type ReadPosition } from '@/lib/portfolio';
 import { FAMILY_NAME, FAMILY_ORDER, RATE_CHOICES, ageLabel, changeSince, familyOfKind, isStale, matchAccount, needsRate, norm, parseBalance, yields } from '@/lib/inventory';
 
 // Património: a saúde financeira da família e quantos meses vive do que tem. Regras em docs/CALCULOS.md, secção 6.
@@ -201,7 +201,7 @@ function Score({ w }: { w: W }) {
 
 // ───────────────────────── A carteira ─────────────────────────
 
-const KIND_COLOR: Record<PosKind, string> = { etf: '#FFB27A', acoes: '#FF7A1F', cripto: '#E2532F', fundos: '#F6D2B4', obrigacoes: '#9FB3C8', outro: '#C9B8A8' };
+const KIND_COLOR: Record<PosKind, string> = { etf: '#FFB27A', acoes: '#FF7A1F', cripto: '#E2532F', fundos: '#F6D2B4', obrigacoes: '#9FB3C8', ppr: '#D7A6F0', garantido: '#7DD3A0', salvados: '#8FB4E8', outro: '#C9B8A8' };
 
 /**
  * A carteira de quem vê: as posições de hoje das contas à vista (na vista «Eu», só a parte de cada um), juntas por
@@ -211,21 +211,31 @@ const KIND_COLOR: Record<PosKind, string> = { etf: '#FFB27A', acoes: '#FF7A1F', 
 function usePortfolio(w: W) {
   const { holdings, holdingSnaps } = useHouse();
   return useMemo(() => {
-    const acc = new Map(w.shown.filter((a) => a.id !== 'salvados').map((a) => [a.id, a]));
+    const acc = new Map(w.shown.map((a) => [a.id, a]));
     const raw = currentPositions(holdings.rows, holdingSnaps.rows).filter((p) => acc.has(p.asset_id));
     const part = (id: string) => (w.casa ? 1 : acc.get(id)!.part);
-    const ps: Position[] = raw.map((p) => ({ ...p, value: p.value * part(p.asset_id), cost: p.cost === null ? null : p.cost * part(p.asset_id) }));
-    const withPos = new Set(ps.map((p) => p.asset_id));
     const accVal = (id: string) => { const a = acc.get(id)!; return (w.casa ? a.value : a.mine) / U; };
+    // Certificados, depósitos, PPR e salvados entram inteiros, como um ativo só (o nome da conta).
+    // Uma conta de cripto sem posições (ex.: cripto em staking) também entra inteira, como cripto.
+    const rawAcc = new Set(raw.map((p) => p.asset_id));
+    const wk = (a: { kind: string; id: string }) => wholeKind(a.kind, a.id) ?? (a.kind === 'cripto' && !rawAcc.has(a.id) ? 'cripto' : null);
+    const whole: Position[] = [...acc.values()].filter((a) => wk(a) && accVal(a.id) > 0).map((a) => ({
+      holding: { id: `acc:${a.id}`, asset_id: a.id, key: `acc:${a.id}`, name: a.name, isin: null, ticker: null, kind: wk(a)! },
+      asset_id: a.id, on: todayStr(), value: accVal(a.id), cost: null,
+    }));
+    const ps: Position[] = [...raw.map((p) => ({ ...p, value: p.value * part(p.asset_id), cost: p.cost === null ? null : p.cost * part(p.asset_id) })), ...whole];
+    const withPos = new Set(ps.map((p) => p.asset_id));
     const platforms = [...withPos].map((id) => {
       const items = ps.filter((p) => p.asset_id === id).sort((a, b) => b.value - a.value);
       const sum = items.reduce((t, p) => t + p.value, 0), value = Math.max(accVal(id), sum);
       return { id, name: acc.get(id)!.name, value, items, cash: value - sum > 1 ? value - sum : 0, perf: perf(items) };
     }).sort((a, b) => b.value - a.value);
-    const undetailed = [...acc.values()].filter((a) => familyOfKind(a.kind) === 'investimentos' && !withPos.has(a.id) && accVal(a.id) > 0).map((a) => ({ id: a.id, name: a.name, value: accVal(a.id), kind: a.kind }));
+    const undetailed = [...acc.values()].filter((a) => a.id !== 'salvados' && familyOfKind(a.kind) === 'investimentos' && !withPos.has(a.id) && accVal(a.id) > 0).map((a) => ({ id: a.id, name: a.name, value: accVal(a.id), kind: a.kind }));
     const cash = platforms.reduce((t, p) => t + p.cash, 0), und = undetailed.reduce((t, a) => t + a.value, 0);
-    const p = perf(ps);
-    return { ps, groups: groupBySecurity(ps), platforms, undetailed, kinds: byKind(ps), cash, und, perf: p, total: p.value + cash + und };
+    const p = perf(ps), groups = groupBySecurity(ps);
+    // Por tipo: ETF, ações, cripto… cada um com os seus ativos, do maior para o menor.
+    const types = byKind(ps).map((k) => { const gs = groups.filter((g) => g.kind === k.kind); return { kind: k.kind, groups: gs, perf: perf(gs.flatMap((g) => g.items)) }; });
+    return { ps, groups, types, platforms, undetailed, kinds: byKind(ps), cash, und, perf: p, total: p.value + cash + und };
   }, [w.shown, w.casa, holdings.rows, holdingSnaps.rows]);
 }
 type Pf = ReturnType<typeof usePortfolio>;
@@ -251,18 +261,22 @@ function PortfolioHead({ pf }: { pf: Pf }) {
 /** Por ativo: o mesmo ETF ou ação de todas as plataformas numa linha, que se abre para ver plataforma a plataforma. */
 function ByAsset({ pf }: { pf: Pf }) {
   const name = (id: string) => pf.platforms.find((p) => p.id === id)?.name ?? '';
+  const pc = (v: number) => `${Math.round((v / (pf.total || 1)) * 100)}%`;
   return (
-    <section className="tile card rows pf-list" aria-label="Por ativo">
-      {pf.groups.map((g: Group) => (
-        <details key={g.key} className="pf-g">
-          <summary>
-            <span className="st2"><span>{g.name}</span><span className="s">{[POS_KIND[g.kind], g.ticker, g.items.length > 1 ? `${g.items.length} plataformas` : name(g.items[0].asset_id), `${Math.round((g.perf.value / (pf.total || 1)) * 100)}%`].filter(Boolean).join(' · ')}</span></span>
-            <span className="v">{eu(g.perf.value)}<GainTxt g={g.perf.gain} pc={g.perf.pct} /></span>
-          </summary>
-          <ul>{g.items.map((it) => <li key={it.holding.id}><span>{name(it.asset_id)}</span><span className="v">{eu(it.value)}<GainTxt g={it.cost === null ? null : it.value - it.cost} /></span></li>)}</ul>
-        </details>
-      ))}
-    </section>
+    <div className="stack">{pf.types.map((t) => (
+      <section key={t.kind} className="tile card rows pf-list" aria-label={POS_KIND[t.kind]}>
+        <div className="pf-type"><span className="pf-type-n"><i style={{ background: KIND_COLOR[t.kind] }} />{POS_KIND[t.kind]}</span><span className="v">{eu(t.perf.value)} · {pc(t.perf.value)}<GainTxt g={t.perf.gain} pc={t.perf.pct} /></span></div>
+        {t.groups.map((g: Group) => (
+          <details key={g.key} className="pf-g">
+            <summary>
+              <span className="st2"><span>{g.name}</span><span className="s">{[g.ticker, g.items.length > 1 ? `${g.items.length} plataformas` : g.items[0].holding.id.startsWith('acc:') ? '' : name(g.items[0].asset_id), pc(g.perf.value)].filter(Boolean).join(' · ')}</span></span>
+              <span className="v">{eu(g.perf.value)}<GainTxt g={g.perf.gain} pc={g.perf.pct} /></span>
+            </summary>
+            <ul>{g.items.map((it) => <li key={it.holding.id}><span>{name(it.asset_id)}</span><span className="v">{eu(it.value)}<GainTxt g={it.cost === null ? null : it.value - it.cost} /></span></li>)}</ul>
+          </details>
+        ))}
+      </section>
+    ))}</div>
   );
 }
 

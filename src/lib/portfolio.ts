@@ -3,8 +3,19 @@ import { norm } from './inventory';
 // A carteira: as posições dentro das contas (cada ETF, ação ou cripto numa plataforma), juntas por ativo.
 // Valores em euros (números), como vêm da base de dados.
 
-export type PosKind = 'etf' | 'acoes' | 'cripto' | 'fundos' | 'obrigacoes' | 'outro';
-export const POS_KIND: Record<PosKind, string> = { etf: 'ETF', acoes: 'Ações', cripto: 'Cripto', fundos: 'Fundos', obrigacoes: 'Obrigações', outro: 'Outros' };
+export type PosKind = 'etf' | 'acoes' | 'cripto' | 'fundos' | 'obrigacoes' | 'ppr' | 'garantido' | 'salvados' | 'outro';
+export const POS_KIND: Record<PosKind, string> = { etf: 'ETF', acoes: 'Ações', cripto: 'Cripto', fundos: 'Fundos', obrigacoes: 'Obrigações', ppr: 'PPR', garantido: 'Poupança garantida', salvados: 'Salvados', outro: 'Outros' };
+
+/**
+ * Contas que entram na carteira inteiras, como um ativo só (não têm posições lá dentro): os certificados, depósitos a
+ * prazo e fundos monetários (poupança garantida), o PPR e os salvados. Null para as outras.
+ */
+export function wholeKind(assetKind: string, id?: string): PosKind | null {
+  if (id === 'salvados') return 'salvados';
+  if (assetKind === 'aforro' || assetKind === 'prazo' || assetKind === 'monetario') return 'garantido';
+  if (assetKind === 'ppr') return 'ppr';
+  return null;
+}
 export const posKind = (k: string): PosKind => (k in POS_KIND ? (k as PosKind) : 'outro');
 
 const ISIN = /^[A-Z]{2}[A-Z0-9]{9}\d$/;
