@@ -67,7 +67,7 @@ Deno.serve(async (req) => {
   const { casa, images } = await req.json().catch(() => ({}));
   const { data: m } = await admin.from('memberships').select('role').eq('household_id', casa).eq('profile_id', uid).maybeSingle();
   if (!m || m.role === 'staff') return json({ error: 'não autorizado' }, 403);
-  const imgs = (Array.isArray(images) ? images : []).filter((i) => i && IMG.includes(i.media_type) && typeof i.data === 'string' && i.data.length < 3_000_000).slice(0, 8);
+  const imgs = (Array.isArray(images) ? images : []).filter((i) => i && IMG.includes(i.media_type) && typeof i.data === 'string' && i.data.length < 3_000_000).slice(0, 20);
   if (!imgs.length) return json({ error: 'Não chegou nenhuma imagem.' }, 400);
   const ai = await claude(admin);
   if (!ai) return json({ error: 'A leitura dos prints começa quando a chave do Claude estiver posta.' }, 503);
@@ -81,7 +81,7 @@ Deno.serve(async (req) => {
   let out: string | null;
   try {
     const r = await ai.messages.create({
-      model: MODEL, max_tokens: 12000,
+      model: MODEL, max_tokens: 20000,
       output_config: { effort: 'medium', format: { type: 'json_schema', schema: SCHEMA } },
       messages: [{ role: 'user', content: [
         ...imgs.map((i) => ({ type: 'image' as const, source: { type: 'base64' as const, media_type: i.media_type as 'image/jpeg', data: i.data } })),
