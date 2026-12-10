@@ -1,7 +1,7 @@
 // Análise da carteira de investimento pelo Claude (Sonnet): observações e ideias, assinaladas como feitas por IA e
 // sem pretensão de aconselhamento financeiro. Só entra a carteira de quem pede (as suas contas e as dos dois); as do
 // outro nunca vão. Chamada pela app (com a sessão): { casa, trigger: 'pedido' | 'mensal' }. A análise mensal só corre
-// se a última tiver mais de 30 dias. Guarda o resultado em nikki.portfolio_reviews (só quem pediu o lê).
+// se a última (pedida ou mensal) tiver mais de 30 dias; a pedido, uma por semana (sem limite para quem administra a app). Guarda o resultado em nikki.portfolio_reviews (só quem pediu o lê).
 import { createClient } from 'npm:@supabase/supabase-js@2.118.0';
 import { claude, logUsage, text, why } from '../_shared/claude.ts';
 import { byKind, currentPositions, groupBySecurity, perf, POS_KIND, type HoldingRow, type HoldingSnap } from '../../../src/lib/portfolio.ts';
@@ -58,11 +58,18 @@ Deno.serve(async (req) => {
   const { data: m } = await admin.from('memberships').select('role').eq('household_id', casa).eq('profile_id', uid).maybeSingle();
   if (!m || m.role === 'staff') return json({ error: 'não autorizado' }, 403);
 
-  // A mensal só passa de 30 em 30 dias; a pedido, até 4 por dia.
-  const { data: last } = await admin.from('portfolio_reviews').select('created_at').eq('profile_id', uid).order('created_at', { ascending: false }).limit(4);
-  const ages = (last ?? []).map((r) => (Date.now() - new Date(r.created_at).getTime()) / 86_400_000);
-  if (kind === 'mensal' && ages.length && ages[0] < 30) return json({ skipped: true });
-  if (kind === 'pedido' && ages.length >= 4 && ages[3] < 1) return json({ error: 'Já houve 4 análises hoje. A carteira não muda assim tão depressa: amanhã há mais.' }, 429);
+  // Limites: a mensal só corre se não houve análise nenhuma (pedida ou mensal) nos últimos 30 dias, por isso um pedido
+  // perto da data deixa a mensal sem efeito. A pedido: uma por semana, exceto para quem administra a app.
+  const { data: last } = await admin.from('portfolio_reviews').select('created_at').eq('profile_id', uid).order('created_at', { ascending: false }).limit(1);
+  const age = last?.length ? (Date.now() - new Date(last[0].created_at).getTime()) / 86_400_000 : Infinity;
+  if (kind === 'mensal' && age < 30) return json({ skipped: true });
+  if (kind === 'pedido' && age < 7) {
+    const { data: adm } = await admin.from('app_admins').select('profile_id').eq('profile_id', uid).maybeSingle();
+    if (!adm) {
+      const next = new Date(new Date(last![0].created_at).getTime() + 7 * 86_400_000);
+      return json({ error: `Uma análise por semana: a próxima pode ser pedida a ${next.toLocaleDateString('pt-PT', { day: 'numeric', month: 'long', timeZone: 'Europe/Lisbon' })}. A carteira agradece a calma.`, next: next.toISOString() }, 429);
+    }
+  }
 
   // Só as contas de quem pede e as dos dois.
   const { data: acc } = await admin.from('assets').select('id, name, kind, owner_id').eq('household_id', casa).eq('archived', false).or(`owner_id.is.null,owner_id.eq.${uid}`);

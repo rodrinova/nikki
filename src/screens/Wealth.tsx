@@ -290,13 +290,16 @@ const TIPO: Record<string, { ic: string; label: string }> = { bom: { ic: '✓', 
  * carteira de quem pede (as suas contas e a parte dos dois); só quem pediu a vê.
  */
 function AiReview({ hasData }: { hasData: boolean }) {
-  const { house, partner } = useSession();
+  const { house, partner, appAdmin } = useSession();
   const { reviews } = useHouse();
   const { toast } = useOverlays();
   const [busy, setBusy] = useState(false);
   const r = reviews.rows[0];
+  // Uma análise pedida por semana (quem administra a app não tem limite); a mensal chega sozinha.
+  const nextOn = !appAdmin && r ? new Date(new Date(r.created_at).getTime() + 7 * 86_400_000) : null;
+  const wait = !!nextOn && nextOn.getTime() > Date.now();
   async function run() {
-    if (!house || busy) return;
+    if (!house || busy || wait) return;
     setBusy(true);
     const { data, error } = await supabase.functions.invoke('portfolio-review', { body: { casa: house.id, trigger: 'pedido' } });
     setBusy(false);
@@ -314,8 +317,8 @@ function AiReview({ hasData }: { hasData: boolean }) {
         {r.review.perguntas.length > 0 && <div className="ai-q"><span className="s">Para pensar</span>{r.review.perguntas.map((q, j) => <p key={j}>{q}</p>)}</div>}
         <p className="s">Com base em {eu(r.basis.total)} de carteira, a {shortDate(`${r.basis.on}T12:00:00`)}.</p>
       </> : <p className="s" style={{ fontSize: 'var(--t-m)' }}>{hasData ? 'Ainda sem análise. Uma por mês chega sozinha depois de atualizares os valores; ou pede já.' : 'Primeiro, a carteira: junta prints das corretoras em «Atualizar valores».'}</p>}
-      <button type="button" className="btn quiet wide press" disabled={busy || !hasData} onClick={run}>{busy ? <span className="shimmer">O Claude está a olhar para a carteira…</span> : r ? 'Nova análise' : 'Analisar a minha carteira'}</button>
-      <p className="s">Entra só a tua carteira{partner ? ` (e a parte do que é dos dois); a de ${partner.name} fica de fora` : ''}. Só tu vês esta análise.</p>
+      <button type="button" className="btn quiet wide press" disabled={busy || !hasData || wait} onClick={run}>{busy ? <span className="shimmer">O Claude está a olhar para a carteira…</span> : wait ? `Próxima análise a ${nextOn!.toLocaleDateString('pt-PT', { day: 'numeric', month: 'long' })}` : r ? 'Nova análise' : 'Analisar a minha carteira'}</button>
+      <p className="s">{appAdmin ? 'Sem limite de análises (administração).' : 'Uma análise pedida por semana; a do mês chega sozinha, e um pedido perto dela conta como a do mês.'} Entra só a tua carteira{partner ? ` (e a parte do que é dos dois); a de ${partner.name} fica de fora` : ''}. Só tu vês esta análise.</p>
     </section>
   );
 }
