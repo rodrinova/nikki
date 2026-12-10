@@ -105,6 +105,9 @@ function seed() {
   asset('Ações', 'acoes', R, 5300, 7);
   asset('PPR', 'ppr', I, 11200, 4);
   asset('Casa', 'casa', null, 280000, 0);
+  asset('Conta Moey', 'remunerada', R, 2600, 0); // rende 0%? a NIKKI pergunta
+  // Os certificados ficaram por atualizar: o último valor é de há quase dois meses.
+  { const a = db.assets.find((x) => x.name === 'Certificados de Aforro'); for (const sn of db.asset_snapshots) if (sn.asset_id === a?.id) sn.on_date = addDays(sn.on_date, -48); }
   const inc = (who: string, kind: string, amount: string, times: number, label: string | null = null) => db.incomes.push({ id: uid(), household_id: H, profile_id: who, kind, label, amount, times_per_year: times, mode: 'fixed', created_at: ago(100) });
   inc(R, 'salario', '1500.00', 14); inc(R, 'alimentacao', '176.00', 11);
   inc(I, 'salario', '1350.00', 14); inc(I, 'alimentacao', '165.00', 11); inc(I, 'complemento', '120.00', 14, 'Isenção de horário');
@@ -388,7 +391,7 @@ function persona(db: Record<string, Row[]>, today: string) {
   gone('cars', (c) => cars.has(c.id)); gone('car_logs', (l) => cars.has(l.car_id)); gone('deadlines', (d) => cars.has(d.car_id));
   gone('expenses', (e) => carExp.has(e.id));
   // Património à medida de quem tem 30 anos: poupanças e investimentos a começar, sem casa própria.
-  const VAL: Record<string, number> = { 'Conta à ordem': 1.0, 'Certificados de Aforro': 0.45, 'Conta poupança': 0.7, 'ETF S&P 500': 0.25, 'ETF MSCI World': 0.16, 'PPR': 0.22 };
+  const VAL: Record<string, number> = { 'Conta à ordem': 1.0, 'Certificados de Aforro': 0.45, 'Conta poupança': 0.7, 'ETF S&P 500': 0.25, 'ETF MSCI World': 0.16, 'PPR': 0.22, 'Conta Moey': 0.5 };
   const dropA = new Set(db.assets.filter((a) => !(a.name in VAL)).map((a) => a.id));
   gone('assets', (a) => dropA.has(a.id)); gone('asset_snapshots', (s) => dropA.has(s.asset_id));
   const byId = new Map(db.assets.map((a) => [a.id, VAL[a.name]]));
@@ -823,6 +826,15 @@ export function createDemoClient(opts: { visit?: boolean } = {}) {
         if (name === 'hk-link' && b.action === 'redeem') return String(b.token) === 'demo2345abcd' ? { data: { token_hash: 'demo:M', name: 'Rosa' }, error: null } : { data: { error: 'link inválido' }, error: null };
         if (name === 'device-link' && b.action === 'create') return { data: { code: 'NIKK-2345', expires_at: new Date(Date.now() + 600_000).toISOString() }, error: null };
         if (name === 'device-link' && b.action === 'redeem') return String(b.code).toUpperCase().replace(/[^A-Z0-9]/g, '') === 'NIKK2345' ? { data: { token_hash: 'demo:R' }, error: null } : { data: { error: 'código inválido' }, error: null };
+        // Prints do banco: na demonstração, «lê» dois saldos conhecidos e uma conta nova.
+        if (name === 'wealth-read') {
+          const id = (n: string) => db.assets.find((a) => a.name === n && !a.archived)?.id ?? null;
+          return { data: { lines: [
+            { label: 'iShares Core MSCI World', value: 6240.55, rate: null, kind: 'etf', match: id('ETF MSCI World') },
+            { label: 'Conta Poupança', value: 2990, rate: 2.25, kind: 'remunerada', match: id('Conta poupança') },
+            { label: 'Depósito a Prazo 12 meses', value: 3000, rate: 2.1, kind: 'prazo', match: null },
+          ] }, error: null };
+        }
         if (name === 'receipt-read') { const e = db.expenses.find((x) => x.id === b.expense_id); if (e) e.receipt_read_at = new Date().toISOString(); return { data: { items: 0 }, error: null }; }
         return { data: { ok: true }, error: null };
       },

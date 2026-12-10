@@ -2492,3 +2492,7 @@ alter table nikki.receipt_items alter column expense_id drop not null;
 alter table nikki.receipt_items add column if not exists family text check (family in ('Frutas e legumes', 'Peixe', 'Carne', 'Charcutaria e queijos', 'Laticínios e ovos', 'Padaria', 'Mercearia', 'Pequeno-almoço', 'Bebidas', 'Congelados', 'Higiene e beleza', 'Limpeza e casa', 'Bebé', 'Animais', 'Outros'));
 alter table nikki.receipt_items add column if not exists receipt_ref text check (length(receipt_ref) <= 60);
 alter table nikki.receipt_items add column if not exists store text check (length(store) <= 60);
+
+-- Património: o rendimento anual confirmado (a app pergunta na dúvida e deixa de perguntar depois de responderem).
+alter table nikki.assets add column if not exists return_set_at timestamptz;
+comment on column nikki.assets.return_set_at is 'Quando alguém confirmou o rendimento anual (a app deixa de perguntar).';

@@ -1,22 +1,22 @@
-import { useEffect, useMemo, useState, type FormEvent, type ReactNode } from 'react';
-import { AddGoal } from '@/screens/Goals';
+import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from 'react';
 import { Link, Navigate, useNavigate, useParams } from 'react-router-dom';
 import { supabase } from '@/lib/supabase';
 import { store } from '@/lib/store';
 import { useSession } from '@/data/session';
-import { useHouse, type AssetRow, type GoalRow, type IncomeEntryRow, type IncomeRow } from '@/data/house';
-import { goalProgress, useWealth, type Wealth as W, type WealthView } from '@/data/wealth';
+import { useHouse, type AssetRow, type IncomeEntryRow, type IncomeRow } from '@/data/house';
+import { useWealth, type Wealth as W, type WealthView } from '@/data/wealth';
 import { useOverlays } from '@/ui/overlays';
 import { Icon } from '@/ui/Icon';
-import { Poster } from '@/ui/Poster';
 import { How, Year } from '@/ui/Year';
 import { U, eur, parseAmount, toU } from '@/lib/money';
 import { monthKey, monthName, todayStr } from '@/lib/dates';
 import { shortDate } from '@/lib/admin';
-import { KINDS, MILESTONES, netSeries, WHERE, celebrate, entriesByMonth, fundCheck, liqOf, nextBadge, sourceMonthly, vacationUntil, type AssetKind, type FundRole } from '@/lib/wealth';
+import { KINDS, netSeries, WHERE, entriesByMonth, fundCheck, liqOf, sourceMonthly, vacationUntil, type AssetKind, type FundRole } from '@/lib/wealth';
 import { Top, Hint } from './Home';
 import { Arc } from '@/ui/Arc';
 import { TimeChart } from '@/ui/TimeChart';
+import { Odometer } from '@/n2/Odometer';
+import { FAMILY_NAME, FAMILY_ORDER, RATE_CHOICES, ageLabel, changeSince, familyOfKind, isStale, matchAccount, needsRate, norm, parseBalance, yields } from '@/lib/inventory';
 
 // Património: a saúde financeira da família e quantos meses vive do que tem. Regras em docs/CALCULOS.md, secção 6.
 
@@ -48,34 +48,56 @@ function ViewSeg({ view, setView }: { view: WealthView; setView: (v: WealthView)
   );
 }
 
+/** O dia do último valor de cada conta. */
+function useLastOn() {
+  const { snapshots } = useHouse();
+  return useMemo(() => {
+    const m = new Map<string, string>();
+    for (const x of snapshots.rows) if ((m.get(x.asset_id) ?? '') < x.on_date) m.set(x.asset_id, x.on_date);
+    return m;
+  }, [snapshots.rows]);
+}
+
+/** As contas que esta pessoa atualiza: as suas e as dos dois (as do outro, atualiza o outro). */
+function useMyAccounts() {
+  const { me } = useSession();
+  const { assets } = useHouse();
+  return assets.rows.filter((a) => !a.archived && (a.owner_id === me?.id || a.owner_id === null));
+}
+
 /**
- * Património, em três coisas: o score, os copos (emergência → maneio → investir, cada um transborda para o seguinte)
- * e a evolução. O resto (ativos, rendimentos, plano do mês, conquistas) tem página própria.
+ * Património, por esta ordem: quanto temos (e onde está), os três níveis, a saúde financeira e o que fazer a seguir.
+ * O resto (contas, atualizar valores, rendimentos, meses livres) tem página própria.
  */
 export function Wealth() {
-  const { house } = useSession();
   const [view, setView] = useView();
   const w = useWealth(view);
-  const [cheer, setCheer] = useState<{ k: string; label: string } | null>(null);
-  const invested = w.mine.filter((a) => !a.role && a.liq !== 'out').reduce((t, a) => t + a.mine, 0);
+  const last = useLastOn();
+  const mine = useMyAccounts();
+  const today = todayStr();
+  const stale = mine.filter((a) => isStale(last.get(a.id) ?? null, today)).length;
+  const ask = mine.filter((a) => needsRate(a)).length;
+  const accounts = w.shown.filter((a) => a.id !== 'salvados').length;
   return (
     <>
-      <Top title="Património" right={<span style={{ display: 'flex', gap: 8, alignItems: 'center' }}><AddGoal kind="health" /><ViewSeg view={view} setView={(v) => { setView(v); setCheer(null); }} /></span>} />
-      {house && w.ready && <Celebrations w={w} k={`nikki_cheer_${house.id}_${w.casa ? 'casa' : 'eu'}`} onCheer={setCheer} />}
-      <Score w={w} cheer={cheer} />
+      <Top title="Património" right={<ViewSeg view={view} setView={setView} />} />
+      <NetWorth w={w} stale={stale} />
       <Levels w={w} />
-      <NetWorth w={w} />
+      <Score w={w} />
+      <Steps w={w} />
       <nav className="tile card rows w-nav" aria-label="Mais do Património">
-        <Link className="press" to="/patrimonio/ativos"><span className="k">Ativos e investimentos</span><span className="v">{money(invested)}<Icon n="chev" s={16} /></span></Link>
+        <Link className="press" to="/patrimonio/atualizar"><span className="k">Atualizar valores</span><span className={`v${stale || ask ? ' warn' : ''}`}>{stale ? `${stale} por atualizar` : ask ? `${ask} por confirmar` : 'em dia'}<Icon n="chev" s={16} /></span></Link>
+        <Link className="press" to="/patrimonio/ativos"><span className="k">Contas e investimentos</span><span className="v">{accounts} {accounts === 1 ? 'conta' : 'contas'}<Icon n="chev" s={16} /></span></Link>
         <Link className="press" to="/patrimonio/rendimentos"><span className="k">Rendimentos</span><span className="v">{w.income ? `${money(w.income)}/mês` : 'por indicar'}<Icon n="chev" s={16} /></span></Link>
-        <Link className="press" to="/patrimonio/plano"><span className="k">Plano do mês</span><span className="v">{w.sv ? (w.sv.surplus > 0 ? `${money(w.sv.surplus)} a distribuir` : 'sem sobra') : '—'}<Icon n="chev" s={16} /></span></Link>
-        <Link className="press" to="/patrimonio/conquistas"><span className="k">Conquistas e meses livres</span><span className="v">{fm1(w.fm)} {w.fm === 1 ? 'mês' : 'meses'}<Icon n="chev" s={16} /></span></Link>
+        <Link className="press" to="/patrimonio/livres"><span className="k">Meses livres</span><span className="v">{fm1(w.fm)} {w.fm === 1 ? 'mês' : 'meses'}<Icon n="chev" s={16} /></span></Link>
       </nav>
     </>
   );
 }
 
-const PARTS: Record<string, string> = { ativos: 'Ativos e investimentos', rendimentos: 'Rendimentos', plano: 'Plano do mês', conquistas: 'Conquistas' };
+const PARTS: Record<string, string> = { ativos: 'Contas e investimentos', atualizar: 'Atualizar valores', rendimentos: 'Rendimentos', livres: 'Meses livres' };
+// Páginas que saíram: as conquistas deram lugar aos meses livres; o plano do mês acabou.
+const MOVED: Record<string, string> = { conquistas: '/patrimonio/livres', plano: '/patrimonio' };
 
 /** As páginas do Património: cada uma com uma só coisa. */
 export function WealthPart() {
@@ -84,29 +106,29 @@ export function WealthPart() {
   const w = useWealth(view);
   const { open } = useOverlays();
   const title = PARTS[part];
-  if (!title) return <Navigate to="/patrimonio" replace />;
+  if (!title) return <Navigate to={MOVED[part] ?? '/patrimonio'} replace />;
   return (
     <>
-      <Top title={title} right={<ViewSeg view={view} setView={setView} />} />
+      <Top title={title} right={part === 'atualizar' ? undefined : <ViewSeg view={view} setView={setView} />} />
       {part === 'ativos' && <>
-        <Funds w={w} />
-        <div className="wbar"><span className="s">Investimentos e contas</span><button className="tb press" onClick={() => open(<AssetSheet />)}>Juntar</button></div>
+        <div className="wbar"><span className="s">{w.casa ? 'Tudo o que têm' : 'O que é teu e dos dois'}</span><button className="tb press" onClick={() => open(<AssetSheet />)}>Juntar</button></div>
         <Assets w={w} />
+        <Funds w={w} />
         <Hint>Os valores e os retornos são os que indicam. A NIKKI faz contas simples; não é o vosso gestor de conta (nem cobra comissões).</Hint>
       </>}
+      {part === 'atualizar' && <Inventory />}
       {part === 'rendimentos' && <>
         <div className="wbar"><span className="s">Rendimentos {w.casa ? 'da casa' : 'teus'}</span><button className="tb press" onClick={() => open(<IncomeSheet />)}>Juntar</button></div>
         <Incomes w={w} />
       </>}
-      {part === 'plano' && <><Plan w={w} /><Steps w={w} /><Goals w={w} /></>}
-      {part === 'conquistas' && <><section className="tile pane" style={{ minHeight: 0 }}><Awards w={w} cheer={null} /></section><Free w={w} /></>}
+      {part === 'livres' && <Free w={w} />}
     </>
   );
 }
 
 /**
  * Os três níveis: o dinheiro que trabalha (tudo menos a casa e os carros) ao longo do tempo, pintado por níveis. Até à
- * primeira linha é o fundo de emergência (laranja-avermelhado); até à segunda, o maneio (laranja); acima, investir.
+ * primeira linha é o fundo de emergência (laranja-avermelhado); até à segunda, os imprevistos (laranja); acima, os investimentos.
  */
 const LV = { emergency: '#E2532F', cushion: '#FF7A1F', invest: '#FFB27A' };
 function Levels({ w }: { w: W }) {
@@ -137,12 +159,12 @@ function Levels({ w }: { w: W }) {
   );
   return (
     <section className="tile pane levels" aria-label="Os três níveis" style={{ minHeight: 0 }}>
-      <div className="with-hint"><span className="s">Os três níveis</span><Hint>As camadas são o que está em cada fundo; as linhas tracejadas, as metas. Primeiro enche-se o fundo de emergência ({emT ? `12 meses × ${money(w.spend!.avg)}` : '12 meses de despesa'}). Cheio, o resto vai para o maneio ({money(cuT)}, os imprevistos). Com os dois cheios, investe-se. A casa e os carros não entram.</Hint></div>
+      <div className="with-hint"><span className="s">Os três níveis</span><Hint>As camadas são o que está em cada fundo; as linhas tracejadas, as metas. Primeiro enche-se o fundo de emergência ({emT ? `12 meses × ${money(w.spend!.avg)}` : '12 meses de despesa'}). Cheio, o resto vai para os imprevistos ({money(cuT)}). Com os dois cheios, investe-se. A casa e os carros não entram.</Hint></div>
       {total.length > 1 && <TimeChart points={total} fmt={money} layers={layers} levels={levels} label="Os três níveis ao longo do tempo" />}
       <div className="lv-rows">
         {row('emergency', LV.emergency, 'Emergência', em, emT, () => open(<FundSheet w={w} role="emergency" />))}
-        {row('cushion', LV.cushion, 'Maneio', cu, cuT, () => open(<FundSheet w={w} role="cushion" />))}
-        {row('invest', LV.invest, 'Investir', inv, null, () => nav('/patrimonio/ativos'))}
+        {row('cushion', LV.cushion, 'Imprevistos', cu, cuT, () => open(<FundSheet w={w} role="cushion" />))}
+        {row('invest', LV.invest, 'Investimentos', inv, null, () => nav('/patrimonio/ativos'))}
       </div>
     </section>
   );
@@ -153,99 +175,19 @@ function FundSheet({ w, role }: { w: W; role: FundRole }) {
   return <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}><FundCard w={w} role={role} /></div>;
 }
 
-// O que se diz em voz alta (o cartaz dos fechos) quando se ganha uma conquista inteira.
-const WON: Record<string, { lines: [string, string]; band: string }> = {
-  cushion: { lines: ['FUNDO PARA', 'IMPREVISTOS.'], band: 'Completo. A próxima avaria já está paga' },
-  emergency: { lines: ['FUNDO DE', 'EMERGÊNCIA.'], band: 'Completo. Um ano inteiro de folga, guardado' },
-  save20: { lines: ['POUPAR', '20%.'], band: 'Um quinto do que entra fica convosco' },
-  free12: { lines: ['UM ANO', 'LIVRE.'], band: 'O dinheiro trabalha o ano inteiro. Vocês, se quiserem' },
-};
-
-/**
- * Celebrações desde a última visita (regras em celebrate): uma conquista ganha ou um nível acima abrem o cartaz,
- * um de cada vez; um marco a caminho dá os parabéns, sem cartaz.
- */
-function Celebrations({ w, k, onCheer }: { w: W; k: string; onCheer: (s: { k: string; label: string } | null) => void }) {
-  const { toast } = useOverlays();
-  const [queue, setQueue] = useState<string[]>([]);
-  useEffect(() => {
-    let prev: { level?: number; p?: Record<string, number> } | null = null;
-    try { prev = JSON.parse(store.get(k) ?? 'null'); } catch { prev = null; }
-    const gap = (w.emergencyTarget ?? 0) - w.emergency.value;
-    const c = celebrate(prev?.p ?? null, w.badges, { emergency: w.plan?.emergency ? gap / w.plan.emergency : null });
-    const posters = [...c.won, ...(prev?.level != null && w.score.levelIndex > prev.level ? ['level'] : [])];
-    if (c.milestone && !c.won.length) { onCheer(c.milestone); toast(`Parabéns: ${c.milestone.label}.`, { ok: true }); }
-    store.set(k, JSON.stringify({ level: w.score.levelIndex, p: Object.fromEntries(w.badges.map((b) => [b.k, b.p])) }));
-    if (posters.length) setQueue(posters);
-  }, [k, w.badges, w.score.levelIndex]); // eslint-disable-line react-hooks/exhaustive-deps
-  const now = queue[0];
-  if (!now) return null;
-  const next = () => setQueue((q) => q.slice(1));
-  if (now === 'level') return <Poster lines={[w.score.level.toUpperCase() + '.', `${w.score.total} PONTOS`]} band="Saúde financeira: subiram de nível. Isto merece um brinde" foot={w.score.next ? `${w.score.next.need === 1 ? 'Falta 1 ponto' : `Faltam ${w.score.next.need} pontos`} para «${w.score.next.name}».` : 'O nível mais alto.'} share={`Saúde financeira ${w.score.level.toLowerCase()} na NIKKI: ${w.score.total} pontos.`} onClose={next} />;
-  const won = WON[now];
-  return <Poster key={now} lines={won.lines} band={won.band} foot={`Conquista ${w.badges.filter((b) => b.got).length} de ${w.badges.length}.`} share={`${won.lines.join(' ')} ${won.band}. Na NIKKI.`} onClose={next} />;
-}
-
-function Score({ w, cheer }: { w: W; cheer: { k: string; label: string } | null }) {
+function Score({ w }: { w: W }) {
   const s = w.score;
   return (
     <section className="tile pane hs" aria-label="Saúde financeira">
       <div className="pane-top"><span className="s">Saúde financeira{w.casa ? '' : ' · tu'}</span><span className="lvl">{s.level}</span></div>
       <Arc value={s.total} label={`Saúde financeira: ${s.total} de 100, ${s.level}`} />
       <p className="s">{s.next ? `${s.next.need === 1 ? 'Falta 1 ponto' : `Faltam ${s.next.need} pontos`} para «${s.next.name}».` : 'O nível mais alto. Agora é só manter (e não contar a ninguém).'}</p>
-      {cheer && <p className="s why"><span className="dot" aria-hidden="true" /><span>{cheer.label}</span></p>}
       <How>
         {s.parts.map((p) => <p key={p.k} className="s">{p.label}: {p.pts} de {p.max}{p.known ? '' : ' (por indicar)'}</p>)}
         <p className="s">Quatro coisas, de 0 a 100. Emergência: o fundo face a 12 meses de despesa. Imprevistos: face a {money(w.cushionTarget)}. Poupança: cheia aos 20% do que entra. Meses livres: o primeiro conta mais, porque é o que custa.</p>
         <p className="s">Níveis: Frágil até 39 · A construir 40 · Sólida 70 · Folgada 90.</p>
       </How>
     </section>
-  );
-}
-
-// Conquistas em medalhas: um anel que se fecha com o caminho feito; ao centro, o símbolo ou o número.
-const GLYPH: Record<string, ReactNode> = { cushion: <Icon n="coins" s={22} />, emergency: <Icon n="umbrella" s={22} />, save20: '20%', free12: '12' };
-const R = 25, C = 2 * Math.PI * R;
-
-function Awards({ w, cheer }: { w: W; cheer: { k: string; label: string } | null }) {
-  const [sel, setSel] = useState<string | null>(null);
-  const b = w.badges.find((x) => x.k === sel) ?? nextBadge(w.badges);
-  const left = (u: number) => money(Math.max(0, u));
-  const detail = (k: string, got: boolean): string => {
-    const et = w.emergencyTarget;
-    if (k === 'cushion') return got ? `Fundo para imprevistos completo: ${money(w.cushion.value)}.` : `Faltam ${left(w.cushionTarget - w.cushion.value)} no fundo para imprevistos.`;
-    if (k === 'emergency') {
-      if (!et) return 'Conta-se no fim do primeiro mês completo. Paciência de chinchila.';
-      return got ? `Fundo de emergência completo: ${money(w.emergency.value)}.` : `${w.emergency.value >= et / 2 ? 'Já vai a meio. Bonito. ' : ''}Faltam ${left(et - w.emergency.value)} para os 12 meses.`;
-    }
-    if (k === 'save20') return w.sv?.rate == null ? 'Diz quanto entra e a NIKKI diz quanto fica.' : got ? `Poupam ${Math.round(w.sv.rate * 100)}% do que entra.` : `Hoje ${Math.round(w.sv.rate * 100)}%: faltam ${left(0.2 * w.income - w.sv.surplus)} por mês.`;
-    const nm = MILESTONES.free12.find((m) => w.fm / 12 < m.at);
-    return got ? 'Os investimentos pagam o ano inteiro. Sim, leste bem.' : `${fm1(w.fm)} de 12 meses livres.${nm ? ` A próxima etapa: ${nm.label}.` : ''}`;
-  };
-  const won = w.badges.filter((x) => x.got).length;
-  return (
-    <div className="awards-wrap">
-      <div className="pane-top"><span className="s">Conquistas</span><span className="s">{won} de {w.badges.length}</span></div>
-      <div className="awards" role="group" aria-label="Conquistas">
-        {w.badges.map((x, j) => (
-          <button key={x.k} type="button" className={`award press${x.got ? ' got' : ''}${b?.k === x.k ? ' on' : ''}`} aria-pressed={b?.k === x.k} aria-label={`${x.label}: ${x.got ? 'ganha' : `${Math.round(x.p * 100)}%`}`} onClick={() => setSel(x.k)}>
-            <span className="medal">
-              <svg viewBox="0 0 60 60" aria-hidden="true">
-                <circle className="trk" cx="30" cy="30" r={R} />
-                {x.p > 0 && <circle className="arc" cx="30" cy="30" r={R} strokeDasharray={C} strokeDashoffset={C * (1 - x.p)} style={{ ['--c' as string]: C, ['--k' as string]: j }} />}
-                {!x.got && (MILESTONES[x.k] ?? []).map((m) => <circle key={m.at} className={`mk${x.p >= m.at ? ' on' : ''}`} cx={30 + R * Math.cos(2 * Math.PI * m.at)} cy={30 + R * Math.sin(2 * Math.PI * m.at)} r={2.2} />)}
-              </svg>
-              <span className="glyph">{GLYPH[x.k]}</span>
-              {x.got && <span className="tickm"><Icon n="check" s={10} w={2.6} /></span>}
-            </span>
-            <span className="al">{x.label}</span>
-          </button>
-        ))}
-      </div>
-      {cheer && !sel
-        ? <p className="award-say cheer" aria-live="polite"><span>Parabéns</span>{cheer.label[0].toUpperCase() + cheer.label.slice(1)}: uma etapa a caminho de «{w.badges.find((x) => x.k === cheer.k)?.label}».</p>
-        : b && <p className="award-say" aria-live="polite"><span>{b.got ? 'Ganha' : sel ? `${Math.round(b.p * 100)}% do caminho` : 'A próxima'} · {b.label}</span>{detail(b.k, b.got)}</p>}
-    </div>
   );
 }
 
@@ -380,71 +322,38 @@ function Funds({ w }: { w: W }) {
   return <div className="stack"><FundCard w={w} role="emergency" /><FundCard w={w} role="cushion" /></div>;
 }
 
-/** Plano do mês: o que sobra vai para a emergência, depois para os imprevistos, depois para investir. */
-function Plan({ w }: { w: W }) {
-  const { open } = useOverlays();
-  const name = monthName(todayStr().slice(0, 7));
-  if (!w.incomeRows.length || !w.spend) return null;
-  const p = w.plan, sv = w.sv!;
-  const rows: [string, number, FundRole | null][] = [['Fundo de emergência', p?.emergency ?? 0, 'emergency'], ['Fundo para imprevistos', p?.cushion ?? 0, 'cushion'], ['Investir', p?.invest ?? 0, null]];
-  return (
-    <section className="tile card rows plan" aria-label={`Plano de ${name}`}>
-      <div><span className="s">Plano de {name}</span><span className="s">{sv.rate !== null ? `poupam ${Math.round(sv.rate * 100)}%` : ''}</span></div>
-      <div><span className="k">Entra, em média</span><span className="v">{money(w.income)}</span></div>
-      <div><span className="k">Sai, em média</span><span className="v">− {money(w.spend.avg)}</span></div>
-      <div><span>Sobra</span><span className="v">{money(Math.max(0, sv.surplus))}</span></div>
-      {sv.surplus <= 0
-        ? <div><span className="s">Por agora sai mais do que entra. O primeiro passo está na despesa.</span></div>
-        : rows.map(([l, v, role]) => (
-          <div key={l} className={v > 0 ? 'go' : 'idle'}>
-            <span className="k">{l}</span>
-            <span className="v">{v > 0 ? money(v) : !role ? '—' : (role === 'emergency' ? (w.emergencyTarget ?? 0) > w.emergency.value : w.cushionTarget > w.cushion.value) ? 'a seguir' : 'completo'}{v > 0 && role && <button className="tb press" onClick={() => open(<PutSheet role={role} amount={v} w={w} />)}>Já pus</button>}</span>
-          </div>
-        ))}
-      <div><How><Hint>Entra: cada rendimento × as vezes por ano ÷ 12 (o salário vem 14 vezes). Sai: a despesa média dos meses completos.</Hint><Hint>O que sobra enche primeiro o fundo de emergência, depois o dos imprevistos. Com os dois cheios, investe-se. É esta a ordem que deixa dormir.</Hint></How></div>
+/**
+ * Quanto temos: o total (do casal, ou teu com a tua parte do que é dos dois), quanto mudou num mês e onde está, numa
+ * barra só: emergência, imprevistos, investimentos e bens. Se há valores velhos, diz quantos e leva a atualizar.
+ */
+function NetWorth({ w, stale }: { w: W; stale: number }) {
+  const { partner } = useSession();
+  const nav = useNavigate();
+  const n = w.net;
+  if (!w.mine.length) return (
+    <section className="tile pane networth" aria-label="Quanto temos">
+      <span className="s">Quanto temos</span>
+      <p className="l">Ainda nada por aqui.</p>
+      <p className="s">Junta as contas e os investimentos, ou cola prints do banco e a NIKKI lê-os.</p>
+      <Link className="btn wide press" to="/patrimonio/atualizar">Começar <Icon n="arrow" s={20} /></Link>
     </section>
   );
-}
-
-/** Objetivos do Património, com o progresso de hoje. */
-export function GoalsList({ casa, eu }: { casa: W; eu: W }) {
-  const { goals } = useHouse();
-  const list = goals.rows.filter((g) => g.status === 'active');
-  if (!list.length) return null;
+  const ch = changeSince(w.history);
+  const em = w.emergency.value, cu = w.cushion.value;
+  const inv = Math.max(0, n.invested - em - cu), bens = Math.max(0, n.total - n.invested);
+  const segs = [
+    { k: 'Emergência', v: em, c: LV.emergency }, { k: 'Imprevistos', v: cu, c: LV.cushion },
+    { k: 'Investimentos', v: inv, c: LV.invest }, { k: 'Bens', v: bens, c: 'var(--sub)' },
+  ].filter((x) => x.v > 0);
+  const sum = segs.reduce((t, x) => t + x.v, 0) || 1;
   return (
-    <div className="tile card rows">{list.map((g: GoalRow) => {
-      const pr = goalProgress(g, g.owner_id === null ? casa : eu);
-      return (
-        <div key={g.id} className="goal2">
-          <span className="st2"><span>{g.title}</span><span className="s">até {shortDate(g.due_on)}{g.owner_id ? ' · só teu' : ''}</span></span>
-          {pr ? <span className="v"><span className="gbar sm" aria-hidden="true"><i className={pr.pct >= 1 ? 'ok' : ''} style={{ width: `${pr.pct * 100}%` }} /></span>{pr.label}</span> : <span className="v s">em breve</span>}
-        </div>
-      );
-    })}</div>
-  );
-}
-
-function Goals({ w }: { w: W }) {
-  const other = useWealth(w.casa ? 'eu' : 'casa');
-  const { goals } = useHouse();
-  if (!goals.rows.some((g) => g.status === 'active' && /^(fund:|savings_rate|free_months|score)/.test(g.metric))) return null;
-  return <section className="stack" aria-label="Objetivos"><span className="s">Objetivos</span><GoalsList casa={w.casa ? w : other} eu={w.casa ? other : w} /></section>;
-}
-
-/** O total do património: do casal (tudo) ou teu (o que é teu e a tua parte do que é dos dois). */
-function NetWorth({ w }: { w: W }) {
-  const { partner } = useSession();
-  const n = w.net;
-  if (!w.mine.length) return null;
-  const parts = w.casa
-    ? [`${money(n.invested)} a render`, n.total - n.invested > 0 ? `${money(n.total - n.invested)} em casa e carros` : '']
-    : [partner && n.shared ? `${money(n.own)} teu` : '', partner && n.shared ? `${money(n.shared)} a tua parte do que é dos dois` : '', `${money(n.invested)} a render`];
-  return (
-    <section className="tile pane networth" aria-label="Património total">
-      <span className="s">{w.casa ? (partner ? 'Património do casal' : 'Património') : 'O teu património'}</span>
-      <p className="xl">{eur(n.total, 0)}<small>€</small></p>
-      <p className="s">{parts.filter(Boolean).join(' · ')}</p>
-      {w.history.length > 1 && <TimeChart points={w.history} fmt={money} label="Evolução do património" restValue={false} />}
+    <section className="tile pane networth" aria-label="Quanto temos">
+      <span className="s">{w.casa ? (partner ? 'Quanto temos, os dois' : 'Quanto tenho') : 'Quanto tens'}{!w.casa && partner && n.shared ? ` · com a tua parte do que é dos dois` : ''}</span>
+      <p className="xl"><Odometer inline value={eur(n.total, 0)} /><small>€</small></p>
+      {ch && <p className={`nw-ch ${ch.delta >= 0 ? 'up' : 'down'}`}>{ch.delta >= 0 ? '↗︎' : '↘︎'} {ch.delta >= 0 ? '+' : '−'}{money(Math.abs(ch.delta))} <span className="s">desde {day(ch.since)}</span></p>}
+      <div className="nw-bar" role="img" aria-label={segs.map((x) => `${x.k} ${money(x.v)}`).join(', ')}>{segs.map((x) => <i key={x.k} style={{ flexGrow: x.v / sum, background: x.c }} />)}</div>
+      <ul className="nw-key">{segs.map((x) => <li key={x.k}><i style={{ background: x.c }} /><span>{x.k}</span><b>{money(x.v)}</b></li>)}</ul>
+      {stale > 0 && <button type="button" className="nw-stale press" onClick={() => nav('/patrimonio/atualizar')}><span className="dot" aria-hidden="true" /><span>{stale === 1 ? '1 conta tem' : `${stale} contas têm`} o valor de há mais de um mês. O total pode estar desatualizado.</span><b>Atualizar</b></button>}
     </section>
   );
 }
@@ -452,18 +361,205 @@ function NetWorth({ w }: { w: W }) {
 // Um dia «AAAA-MM-DD» (hora local) em texto curto.
 const day = (d: string) => shortDate(`${d}T12:00:00`);
 
+/** As contas por família (contas, poupança garantida, investimentos, bens), cada uma com a idade do valor. */
 function Assets({ w }: { w: W }) {
   const nav = useNavigate();
   const { open } = useOverlays();
   const owner = useOwner();
+  const last = useLastOn();
+  const today = todayStr();
   if (!w.shown.length) return <p className="s">{w.casa || !w.items.length ? 'Ainda nada por aqui. Junta as contas, os depósitos e os investimentos. A casa própria também, só para a fotografia.' : 'Ainda nada teu. Junta as tuas contas, depósitos e investimentos.'}</p>;
+  const groups = FAMILY_ORDER.map((f) => [f, w.shown.filter((a) => familyOfKind(a.kind) === f)] as const).filter(([, l]) => l.length);
   return (
-    <div className="tile card rows">{w.shown.map((a) => (
-      <button key={a.id} className="press" onClick={() => (a.id === 'salvados' ? nav('/salvados') : open(<AssetSheet asset={a} />))} style={a.part === 0 ? { opacity: 0.5 } : undefined}>
-        <span className="st2"><span>{a.name}</span><span className="s">{KINDS[a.kind as AssetKind]?.name ?? a.kind} · {owner(a.owner_id)}{a.liq !== 'out' ? ` · ${String(a.expected_return).replace('.', ',')}%/ano` : ' · fora das contas'}{a.role ? ` · ${ROLE[a.role === 'both' ? 'emergency' : a.role].toLowerCase()}` : ''}</span></span>
-        <span className="v">{w.casa ? money(a.value) : money(a.mine)}{w.casa && a.part > 0 && a.part < 1 ? <span className="s"> · tua parte {money(a.mine)}</span> : null}{!w.casa && a.part < 1 ? <span className="s"> de {money(a.value)}</span> : null}</span>
-      </button>
+    <div className="stack">{groups.map(([f, l]) => (
+      <section key={f} className="tile card rows" aria-label={FAMILY_NAME[f]}>
+        <div><span className="s">{FAMILY_NAME[f]}</span><span className="s">{money(l.reduce((t, a) => t + (w.casa ? a.value : a.mine), 0))}</span></div>
+        {l.map((a) => {
+          const on = a.id === 'salvados' ? today : last.get(a.id) ?? null, old = a.id !== 'salvados' && isStale(on, today);
+          return (
+            <button key={a.id} className="press" onClick={() => (a.id === 'salvados' ? nav('/salvados') : open(<AssetSheet asset={a} />))} style={a.part === 0 ? { opacity: 0.5 } : undefined}>
+              <span className="st2"><span>{a.name}</span><span className="s">{[KINDS[a.kind as AssetKind]?.name ?? a.kind, owner(a.owner_id), a.liq !== 'out' && yields(a.kind) ? `${String(a.expected_return).replace('.', ',')}%/ano` : '', a.role ? ROLE[a.role === 'both' ? 'emergency' : a.role].toLowerCase() : ''].filter(Boolean).join(' · ')}</span></span>
+              <span className="v">{w.casa ? money(a.value) : money(a.mine)}{!w.casa && a.part < 1 ? <span className="s"> de {money(a.value)}</span> : null}<span className={`s age${old ? ' warn' : ''}`}>{ageLabel(on, today)}</span></span>
+            </button>
+          );
+        })}
+      </section>
     ))}</div>
+  );
+}
+
+type ReadLine = { label: string; value: number; rate: number | null; kind: string; match: string | null };
+type NewAcc = { key: string; on: boolean; name: string; value: string; kind: AssetKind; rate: number | null; shared: boolean };
+
+/** Reduz uma imagem (no máximo 1600 px) e devolve-a em base64, para os prints irem leves. */
+async function shrink(f: File): Promise<{ media_type: string; data: string }> {
+  const bmp = await createImageBitmap(f);
+  const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+  const c = document.createElement('canvas');
+  c.width = Math.round(bmp.width * k); c.height = Math.round(bmp.height * k);
+  c.getContext('2d')!.drawImage(bmp, 0, 0, c.width, c.height);
+  const url = c.toDataURL('image/jpeg', 0.85);
+  return { media_type: 'image/jpeg', data: url.slice(url.indexOf(',') + 1) };
+}
+
+/** «Quanto rende por ano?»: escolhe-se num toque. «Não sei» usa o habitual para esse tipo. */
+function RateAsk({ kind, value, onPick, note }: { kind: string; value: number | null | undefined; onPick: (v: number) => void; note?: string }) {
+  return (
+    <div className="rate-ask">
+      <span className="s">{note ?? 'Quanto rende por ano?'}</span>
+      <div className="chips" role="group" aria-label="Rendimento por ano">
+        {(value != null && !RATE_CHOICES.includes(value) ? [...RATE_CHOICES, value].sort((a, b) => a - b) : RATE_CHOICES).map((r) => <button key={r} type="button" className="press" aria-pressed={value === r} onClick={() => onPick(r)}>{String(r).replace('.', ',')}%</button>)}
+        <button type="button" className="press" aria-pressed={false} onClick={() => onPick(RETURN[kind as AssetKind] ?? 0)}>Não sei</button>
+      </div>
+    </div>
+  );
+}
+
+/**
+ * Atualizar valores: todas as contas de quem vê (as suas e as dos dois) numa lista, para escrever número a número, ou
+ * colar prints do banco que o Claude lê. Na dúvida sobre quanto rende uma conta, pergunta. Nada se guarda sem «Guardar».
+ */
+function Inventory() {
+  const { me, partner, house } = useSession();
+  const { assets, snapshots } = useHouse();
+  const { toast } = useOverlays();
+  const nav = useNavigate();
+  const last = useLastOn();
+  const today = todayStr();
+  const mine = useMyAccounts();
+  const latest = useMemo(() => {
+    const m = new Map<string, { on: string; v: number }>();
+    for (const x of snapshots.rows) { const c = m.get(x.asset_id); if (!c || x.on_date >= c.on) m.set(x.asset_id, { on: x.on_date, v: toU(x.value) }); }
+    return m;
+  }, [snapshots.rows]);
+  // As que precisam de atenção primeiro (valor velho ou rendimento por confirmar); depois por família e nome.
+  const list = [...mine].sort((a, b) => {
+    const pa = isStale(last.get(a.id) ?? null, today) || needsRate(a) ? 0 : 1, pb = isStale(last.get(b.id) ?? null, today) || needsRate(b) ? 0 : 1;
+    return pa - pb || FAMILY_ORDER.indexOf(familyOfKind(a.kind)) - FAMILY_ORDER.indexOf(familyOfKind(b.kind)) || a.name.localeCompare(b.name, 'pt');
+  });
+  const theirs = partner ? assets.rows.filter((a) => !a.archived && a.owner_id === partner.id) : [];
+  const [vals, setVals] = useState<Record<string, string>>({});
+  const [rates, setRates] = useState<Record<string, number>>({});
+  const [read, setRead] = useState<Record<string, { rate: number | null }>>({});
+  const [news, setNews] = useState<NewAcc[]>([]);
+  const [busy, setBusy] = useState(false);
+  const [saving, setSaving] = useState(false);
+  const [said, setSaid] = useState('');
+  const file = useRef<HTMLInputElement>(null);
+
+  async function readPrints(files: File[]) {
+    const imgs = files.filter((f) => f.type.startsWith('image/')).slice(0, 8);
+    if (!imgs.length || !house) return;
+    setBusy(true); setSaid(imgs.length === 1 ? 'A ler o print…' : `A ler ${imgs.length} prints…`);
+    try {
+      const images = await Promise.all(imgs.map(shrink));
+      const { data, error } = await supabase.functions.invoke('wealth-read', { body: { casa: house.id, images } });
+      const lines = (data?.lines ?? []) as ReadLine[];
+      if (error || !lines.length) { setSaid(data?.error ?? 'Não deu para ler. Escreve os valores à mão.'); return; }
+      const v: Record<string, string> = {}, r: Record<string, { rate: number | null }> = {}, add: NewAcc[] = [];
+      for (const l of lines) {
+        const id = matchAccount(l, mine);
+        if (id) { v[id] = eur(toU(l.value.toFixed(2))).replace(/\s/g, ''); r[id] = { rate: l.rate }; }
+        else add.push({ key: `${l.label}:${add.length}`, on: true, name: l.label, value: eur(toU(l.value.toFixed(2))).replace(/\s/g, ''), kind: (l.kind in KINDS ? l.kind : 'outro') as AssetKind, rate: l.rate, shared: false });
+      }
+      setVals((x) => ({ ...x, ...v })); setRead((x) => ({ ...x, ...r }));
+      setNews((x) => [...x, ...add.filter((n) => !x.some((y) => norm(y.name) === norm(n.name)))]);
+      // A taxa que o print mostra entra como resposta (pode mudar-se).
+      setRates((x) => ({ ...x, ...Object.fromEntries(Object.entries(r).filter(([, y]) => y.rate !== null).map(([k, y]) => [k, y.rate!])) }));
+      const n = Object.keys(v).length;
+      setSaid(`Li ${n} ${n === 1 ? 'valor' : 'valores'}${add.length ? ` e ${add.length} ${add.length === 1 ? 'conta nova' : 'contas novas'}` : ''}. Confere e guarda.`);
+    } catch { setSaid('Não deu para ler. Escreve os valores à mão.'); }
+    finally { setBusy(false); }
+  }
+  useEffect(() => {
+    const onPaste = (e: ClipboardEvent) => { const f = [...(e.clipboardData?.files ?? [])]; if (f.some((x) => x.type.startsWith('image/'))) { e.preventDefault(); readPrints(f); } };
+    addEventListener('paste', onPaste);
+    return () => removeEventListener('paste', onPaste);
+  }); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const changes = list.filter((a) => vals[a.id]?.trim() && parseBalance(vals[a.id]) !== null);
+  const bad = list.filter((a) => vals[a.id]?.trim() && parseBalance(vals[a.id]) === null);
+  const rateIds = Object.keys(rates).filter((id) => list.some((a) => a.id === id && Number(a.expected_return) !== rates[id] || (a.id === id && !a.return_set_at)));
+  const adds = news.filter((x) => x.on && x.name.trim() && parseBalance(x.value) !== null);
+  const total = changes.length + adds.length + rateIds.length;
+
+  async function save() {
+    if (!house || !me || saving) return;
+    if (bad.length) { toast(`«${bad[0].name}»: o valor escreve-se assim: 1234,56.`); return; }
+    setSaving(true);
+    const snaps = changes.map((a) => ({ asset_id: a.id, household_id: house.id, on_date: today, value: parseBalance(vals[a.id])! }));
+    let err = '';
+    if (snaps.length) { const r = await supabase.from('asset_snapshots').upsert(snaps, { onConflict: 'asset_id,on_date' }); if (r.error) err = r.error.message; }
+    for (const id of rateIds) {
+      const r = await supabase.from('assets').update({ expected_return: rates[id], return_set_at: new Date().toISOString() }).eq('id', id);
+      if (r.error) err = r.error.message;
+    }
+    for (const x of adds) {
+      const r = await supabase.from('assets').insert({ household_id: house.id, owner_id: x.shared && partner ? null : me.id, name: x.name.trim().slice(0, 60), kind: x.kind, expected_return: x.rate ?? RETURN[x.kind], return_set_at: x.rate !== null || !yields(x.kind) ? new Date().toISOString() : null, role: null, invested: liqOf(x.kind) !== 'out' }).select('id').single();
+      if (r.error) { err = r.error.message; continue; }
+      const s2 = await supabase.from('asset_snapshots').upsert({ asset_id: (r.data as { id: string }).id, household_id: house.id, on_date: today, value: parseBalance(x.value)! }, { onConflict: 'asset_id,on_date' });
+      if (s2.error) err = s2.error.message;
+    }
+    setSaving(false);
+    assets.reload(); snapshots.reload();
+    if (err) { toast(`Ficou a meio: ${err}`); return; }
+    const n = snaps.length + adds.length;
+    toast(n ? `${n} ${n === 1 ? 'valor guardado' : 'valores guardados'}. O património está em dia.` : 'Guardado.', { ok: true });
+    nav('/patrimonio');
+  }
+
+  const stale = list.filter((a) => isStale(last.get(a.id) ?? null, today)).length;
+  return (
+    <>
+      <section className="tile pane inv-read" aria-label="Ler prints do banco">
+        <p className="l">{stale ? `${stale} de ${list.length} ${list.length === 1 ? 'conta precisa' : 'contas precisam'} de um valor novo.` : list.length ? 'Está tudo em dia. Mas quem manda és tu.' : 'Ainda sem contas. Cola prints do banco e a NIKKI junta-as.'}</p>
+        <p className="s">Tira prints às apps do banco e das corretoras e junta-os aqui (ou cola). O Claude lê os saldos; tu confirmas antes de guardar.</p>
+        <input ref={file} type="file" accept="image/*" multiple hidden onChange={(e) => { readPrints([...(e.target.files ?? [])]); e.target.value = ''; }} />
+        <button type="button" className="btn quiet wide press" disabled={busy} onClick={() => file.current?.click()}><Icon n="cam" s={18} />{busy ? <span className="shimmer">{said}</span> : 'Juntar prints do banco'}</button>
+        {!busy && said && <p className="s" aria-live="polite">{said}</p>}
+      </section>
+
+      {list.length > 0 && <section className="tile card rows inv" aria-label="As tuas contas">
+        <div><span className="s">{partner ? 'As tuas e as dos dois' : 'As tuas contas'}</span><span className="s">valor de hoje</span></div>
+        {list.map((a) => {
+          const l = latest.get(a.id), on = l?.on ?? null, old = isStale(on, today);
+          const pr = read[a.id], ask = needsRate(a) || (pr?.rate != null && pr.rate !== Number(a.expected_return));
+          return (
+            <div key={a.id} className={`inv-row${vals[a.id] ? ' set' : ''}`}>
+              <span className="st2"><span>{a.name}</span><span className={`s${old ? ' warn' : ''}`}>{l ? `${money(l.v)} · ${ageLabel(on, today)}` : 'sem valor'}{pr ? ' · lido do print' : ''}</span></span>
+              <span className="inv-in">
+                <input className="field" inputMode="decimal" aria-label={`Valor de hoje: ${a.name}`} placeholder={l ? eur(l.v).replace(/\s/g, '') : '0,00'} value={vals[a.id] ?? ''} onChange={(e) => setVals((x) => ({ ...x, [a.id]: e.target.value }))} />
+                {l && !vals[a.id] && old && <button type="button" className="tb press" onClick={() => setVals((x) => ({ ...x, [a.id]: eur(l.v).replace(/\s/g, '') }))}>Igual</button>}
+              </span>
+              {ask && <RateAsk kind={a.kind} value={rates[a.id] ?? (needsRate(a) ? undefined : Number(a.expected_return))} onPick={(v) => setRates((x) => ({ ...x, [a.id]: v }))}
+                note={pr?.rate != null && pr.rate !== Number(a.expected_return) ? `O print diz ${String(pr.rate).replace('.', ',')}% por ano (tinhas ${String(Number(a.expected_return)).replace('.', ',')}%). Qual fica?` : 'Quanto rende por ano? (está a 0%)'} />}
+            </div>
+          );
+        })}
+      </section>}
+
+      {news.length > 0 && <section className="tile card rows inv" aria-label="Contas novas nos prints">
+        <div><span className="s">Contas novas nos prints</span></div>
+        {news.map((x, j) => {
+          const up = (p: Partial<NewAcc>) => setNews((l) => l.map((y, k) => (k === j ? { ...y, ...p } : y)));
+          return (
+            <div key={x.key} className={`inv-new${x.on ? '' : ' off'}`}>
+              <label className="inv-on"><input type="checkbox" checked={x.on} onChange={(e) => up({ on: e.target.checked })} /> Juntar</label>
+              <input className="field" aria-label="Nome" value={x.name} onChange={(e) => up({ name: e.target.value })} maxLength={60} />
+              <span className="two">
+                <input className="field" inputMode="decimal" aria-label="Valor" value={x.value} onChange={(e) => up({ value: e.target.value })} />
+                <select className="field" aria-label="Tipo" value={x.kind} onChange={(e) => up({ kind: e.target.value as AssetKind })}>{(Object.keys(KINDS) as AssetKind[]).map((k) => <option key={k} value={k}>{KINDS[k].name}</option>)}</select>
+              </span>
+              {partner && <div className="seg sm" role="group" aria-label="De quem"><button type="button" className="press" aria-pressed={!x.shared} onClick={() => up({ shared: false })}>Minha</button><button type="button" className="press" aria-pressed={x.shared} onClick={() => up({ shared: true })}>Dos dois</button></div>}
+              {yields(x.kind) && <RateAsk kind={x.kind} value={x.rate} onPick={(v) => up({ rate: v })} note={x.rate === null ? 'Quanto rende por ano?' : 'Rendimento por ano (do print)'} />}
+            </div>
+          );
+        })}
+      </section>}
+
+      {theirs.length > 0 && <p className="s">As {theirs.length} contas de {partner!.name} atualiza {partner!.name}{theirs.some((a) => isStale(last.get(a.id) ?? null, today)) ? ` (há ${theirs.filter((a) => isStale(last.get(a.id) ?? null, today)).length} com valor de há mais de um mês)` : ''}.</p>}
+      <button type="button" className="btn wide press inv-save" disabled={!total || saving} onClick={save}>{saving ? 'A guardar…' : total ? `Guardar ${total === 1 ? '1 mudança' : `${total} mudanças`}` : 'Escreve um valor para guardar'} <Icon n="check" s={20} /></button>
+    </>
   );
 }
 
@@ -562,14 +658,15 @@ function AssetSheet({ asset, role: presetRole }: { asset?: AssetRow & { value?: 
 
   async function save(e: FormEvent) {
     e.preventDefault(); setErr('');
-    const v = parseAmount(value), r = Number(ret.replace(',', '.'));
+    const v = parseBalance(value), r = Number(ret.replace(',', '.'));
     if (!name.trim()) return setErr('Falta o nome (ex.: Conta poupança, ETF World).');
-    if (!v) return setErr('Falta o valor.');
+    if (v === null) return setErr('Falta o valor (ex.: 1234,56).');
     if (!on || on > todayStr()) return setErr('O dia do valor não pode ser depois de hoje.');
     if (!Number.isFinite(r) || r < -20 || r > 30) return setErr('O retorno estimado vai de −20% a 30% por ano.');
     // O papel de fundo só o escolhe quem é dono (ou qualquer um dos dois, se for partilhado).
     const keepRole = partner && owner === partner.id ? (asset?.owner_id === owner ? asset.role : null) : role;
-    const row = { household_id: house!.id, owner_id: owner, name: name.trim(), kind, expected_return: r, role: liq === 'out' ? null : keepRole, invested: liq !== 'out' };
+    // Guardar com o rendimento à vista conta como confirmado: a NIKKI deixa de perguntar.
+    const row = { household_id: house!.id, owner_id: owner, name: name.trim(), kind, expected_return: r, return_set_at: new Date().toISOString(), role: liq === 'out' ? null : keepRole, invested: liq !== 'out' };
     let id = asset?.id;
     if (id) { const { error } = await supabase.from('assets').update(row).eq('id', id); if (error) return setErr(error.message); }
     else { const { data, error } = await supabase.from('assets').insert(row).select('id').single(); if (error) return setErr(error.message); id = (data as { id: string }).id; }
@@ -580,22 +677,33 @@ function AssetSheet({ asset, role: presetRole }: { asset?: AssetRow & { value?: 
     }
     assets.reload(); snapshots.reload(); close(); toast(asset ? 'Guardado.' : `${name.trim()} juntou-se ao património.`, { ok: true });
   }
+  // Um valor errado sai do histórico (com «Desfazer»); fica sempre pelo menos um.
+  async function dropValue(x: { on_date: string; value: number | string }) {
+    const { error } = await supabase.from('asset_snapshots').delete().eq('asset_id', asset!.id).eq('on_date', x.on_date);
+    if (error) { toast(error.message); return; }
+    snapshots.reload();
+    toast(`Valor de ${day(x.on_date)} apagado.`, { undo: async () => { await supabase.from('asset_snapshots').insert({ asset_id: asset!.id, household_id: house!.id, on_date: x.on_date, value: x.value }); snapshots.reload(); } });
+  }
   async function archive() {
     const { error } = await supabase.from('assets').update({ archived: true }).eq('id', asset!.id);
     if (error) { toast(error.message); return; }
     assets.reload(); close(); toast('Saiu do património. Os valores antigos ficam na história.');
   }
+  const valueRow = (
+    <div className="two">
+      <label>{asset ? 'Valor de hoje (€)' : 'Valor (€)'}<input inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="0,00" /></label>
+      <label>No dia<input type="date" value={on} max={todayStr()} onChange={(e) => setOn(e.target.value)} /></label>
+    </div>
+  );
   const owners: [string | null, string][] = [[me!.id, 'Meu'], ...(partner ? [[partner.id, `De ${partner.name}`], [null, 'Dos dois']] as [string | null, string][] : [])];
   return (
     <Sheet title={asset ? asset.name : presetRole ? ROLE[presetRole] : 'Juntar ao património'}>
       <form className="form" onSubmit={save}>
+        {asset && valueRow}
         <label>Nome<input value={name} onChange={(e) => setName(e.target.value)} placeholder="Ex.: Conta poupança, ETF World" maxLength={60} /></label>
         <div className="chips" role="group" aria-label="Tipo">{(Object.keys(KINDS) as AssetKind[]).map((k) => <button key={k} type="button" className="press" aria-pressed={kind === k} onClick={() => pickKind(k)}>{KINDS[k].name}</button>)}</div>
         {owners.length > 1 && <div className="seg" role="group" aria-label="De quem">{owners.map(([id, l]) => <button key={l} type="button" className="press" aria-pressed={owner === id} onClick={() => setOwner(id)}>{l}</button>)}</div>}
-        <div className="two">
-          <label>Valor (€)<input inputMode="decimal" value={value} onChange={(e) => setValue(e.target.value)} placeholder="0,00" /></label>
-          <label>No dia<input type="date" value={on} max={todayStr()} onChange={(e) => setOn(e.target.value)} /></label>
-        </div>
+        {!asset && valueRow}
         {liq !== 'out' && <label>Retorno estimado (%/ano)<input inputMode="decimal" value={ret} onChange={(e) => setRet(e.target.value)} /></label>}
         {liq === 'out' ? <Hint>Fica registado, mas fora das contas: é para viver, não para pagar o supermercado.</Hint> : partner && owner === partner.id ? <p className="s">É de {partner.name}: só {partner.name} pode escolher se é um fundo. Nos teus fundos entra só o que é teu ou dos dois.</p> : <>
           <div className="seg" role="group" aria-label="Papel">
@@ -608,9 +716,9 @@ function AssetSheet({ asset, role: presetRole }: { asset?: AssetRow & { value?: 
         {err && <p className="err">{err}</p>}
         <button className="btn wide press">Guardar <Icon n="check" s={20} /></button>
       </form>
-      {log.length > 0 && <details className="gym-table"><summary className="s">Valores registados ({log.length})</summary>
+      {log.length > 0 && <details className="gym-table" open={log.length <= 6}><summary className="s">Valores registados ({log.length})</summary>
         <table><thead><tr><th>Dia</th><th>Valor</th></tr></thead>
-          <tbody>{log.map((s) => <tr key={s.on_date}><td>{day(s.on_date)}</td><td>{money(toU(s.value))}</td></tr>)}</tbody></table>
+          <tbody>{log.map((s) => <tr key={s.on_date}><td>{day(s.on_date)}</td><td>{money(toU(s.value))}</td><td>{log.length > 1 && <button type="button" className="x-btn press" aria-label={`Apagar o valor de ${day(s.on_date)}`} onClick={() => dropValue(s)}><Icon n="close" s={12} /></button>}</td></tr>)}</tbody></table>
       </details>}
       {asset && <button className="back press" onClick={archive}>Retirar do património</button>}
     </Sheet>
@@ -639,37 +747,6 @@ function ChooseFund({ role }: { role: FundRole }) {
       })}</div>}
       <button className="btn wide press" onClick={() => open(<AssetSheet role={role} />)}>Registar a conta do fundo <Icon n="arrow" s={20} /></button>
       <p className="s">Ainda não existe? Guarda-se {WHERE[role]}.</p>
-    </Sheet>
-  );
-}
-
-function PutSheet({ role, amount, w }: { role: FundRole; amount: number; w: W }) {
-  const { house } = useSession();
-  const { snapshots } = useHouse();
-  const { open, close, toast } = useOverlays();
-  const [v, setV] = useState(eur(amount).replace(/\s/g, ''));
-  const target = (role === 'emergency' ? w.emergency : w.cushion).list.find((a) => a.check.ok);
-  async function save(e: FormEvent) {
-    e.preventDefault();
-    const a = parseAmount(v);
-    if (!a || !target) return;
-    const { error } = await supabase.from('asset_snapshots').upsert({ asset_id: target.id, household_id: house!.id, on_date: todayStr(), value: ((target.value + toU(a)) / U).toFixed(2) }, { onConflict: 'asset_id,on_date' });
-    if (error) { toast(error.message); return; }
-    snapshots.reload(); close(); toast(`${ROLE[role]}: mais ${eur(toU(a), 0)} €.`, { ok: true });
-  }
-  if (!target) return (
-    <Sheet title={ROLE[role]}>
-      <p className="s" style={{ fontSize: 'var(--t-m)' }}>Primeiro, diz em que conta está o fundo (uma que conte como {ROLE[role].toLowerCase()}).</p>
-      <button className="btn wide press" onClick={() => open(<ChooseFund role={role} />)}>Escolher a conta <Icon n="arrow" s={20} /></button>
-    </Sheet>
-  );
-  return (
-    <Sheet title={`Já pus no ${ROLE[role].toLowerCase()}`}>
-      <form className="form" onSubmit={save}>
-        <label>Quanto (€)<input inputMode="decimal" value={v} onChange={(e) => setV(e.target.value)} /></label>
-        <p className="s">Soma ao valor de hoje de «{target.name}» ({money(target.value)}).</p>
-        <button className="btn wide press">Guardar <Icon n="check" s={20} /></button>
-      </form>
     </Sheet>
   );
 }

@@ -144,16 +144,17 @@ export const MAP: MapZone[] = [
       { n: 'Ver os cumpridos' },
     ] },
     { n: 'Património', to: '/patrimonio', mod: 'patrimonio', via: 'Casa → Património', fns: [
+      { n: 'Quanto temos', how: 'o total no topo, quanto mudou num mês e onde está' },
       { n: 'Alternar entre Casal e Eu', how: 'interruptor no topo' },
-      { n: 'Ver a saúde financeira de 0 a 100', how: 'o arco' },
+      { n: 'Ver a saúde financeira de 0 a 100', how: 'o arco, mais abaixo' },
       { n: 'Como contámos', how: 'ligação por baixo do arco' },
       { n: 'Evolução do património', how: 'gráfico; dois dedos para aproximar; 3M, 6M, Tudo' },
     ], sub: [
       { n: 'Saúde financeira', via: 'Património → cartão «Saúde financeira»', fns: [{ n: 'Os dois fundos e os três níveis' }, { n: 'Dizer onde está cada fundo' }, { n: 'Próximos passos' }] },
-      { n: 'Ativos e investimentos', to: '/patrimonio/ativos', via: 'Património → Ativos e investimentos', fns: [{ n: 'Juntar e editar um ativo' }, { n: 'Atualizar o valor (fica com data)' }, { n: 'Dizer de quem é e se é um fundo' }] },
+      { n: 'Contas e investimentos', to: '/patrimonio/ativos', via: 'Património → Contas e investimentos', fns: [{ n: 'Juntar e editar uma conta' }, { n: 'Ver de quando é cada valor' }, { n: 'Dizer de quem é e se é um fundo' }, { n: 'Corrigir um valor antigo' }] },
+      { n: 'Atualizar valores', to: '/patrimonio/atualizar', via: 'Património → Atualizar valores', fns: [{ n: 'Escrever os valores de todas as contas de uma vez' }, { n: 'Colar prints do banco', how: 'o Claude lê os saldos; tu confirmas' }, { n: 'Dizer quanto rende uma conta', how: 'a NIKKI pergunta na dúvida' }] },
       { n: 'Rendimentos', to: '/patrimonio/rendimentos', via: 'Património → Rendimentos', fns: [{ n: 'Dizer quanto entra' }, { n: 'Registar uma entrada', how: '«Registar entrada»' }] },
-      { n: 'Plano do mês', to: '/patrimonio/plano', via: 'Património → Plano do mês', fns: [{ n: 'Quanto pôr em cada fundo e a investir' }, { n: 'Marcar «Já pus»' }] },
-      { n: 'Conquistas e meses livres', to: '/patrimonio/conquistas', via: 'Património → Conquistas e meses livres', fns: [{ n: 'Ver as conquistas' }, { n: 'Meses livres do ano' }] },
+      { n: 'Meses livres', to: '/patrimonio/livres', via: 'Património → Meses livres', fns: [{ n: 'Meses do ano que os investimentos pagam' }] },
     ] },
     { n: 'Ginásio', to: '/ginasio', mod: 'ginasio', via: 'Casa → Ginásio', fns: [
       { n: 'Escolher as medidas a seguir' },
