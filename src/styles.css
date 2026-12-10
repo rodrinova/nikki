@@ -1911,7 +1911,7 @@ html[data-tab="l"]::view-transition-new(root){animation:300ms var(--ease-drawer)
 .odo-s{position:absolute;left:50%;top:0;margin-left:-.5em;width:1em;display:flex;flex-direction:column;transform:translateY(calc(var(--d) * var(--h) * -1));transition:transform 1100ms cubic-bezier(.16,1,.3,1) calc(var(--k) * 55ms)}
 .odo-s > span{height:var(--h);line-height:var(--h);display:block;text-align:center}
 .odo-x{display:inline-block;width:.24em}
-.odo.inl .odo-x{width:auto}
+.odo.inl .odo-x{width:auto;white-space:pre}
 
 /* Botões com mola: encolhem depressa ao tocar e voltam com um ressalto pequeno. */
 .press{transition:transform 420ms cubic-bezier(.34,1.56,.64,1),background-color 180ms ease,color 180ms ease,opacity 180ms ease}
@@ -1947,3 +1947,37 @@ html[data-tab="l"]::view-transition-new(root){animation:300ms var(--ease-drawer)
   .now-row.going .tick,.todo-row.going .tick{animation:none}
   .shimmer{animation:none;background:none;-webkit-text-fill-color:currentColor}
 }
+
+/* ── Património: «Quanto temos», contas por família e o inventário ── */
+.nw-ch{font-size:var(--t-m);font-variant-numeric:tabular-nums}
+.nw-ch.up{color:var(--ink)}
+.nw-ch.down{color:var(--sub)}
+.nw-ch .s{margin-left:4px}
+.nw-bar{display:flex;gap:3px;height:10px;border-radius:999px;overflow:hidden;margin-top:6px}
+.nw-bar i{display:block;min-width:4px;flex-basis:0;transform-origin:left;animation:nw-grow 700ms cubic-bezier(.16,1,.3,1) both}
+@keyframes nw-grow{from{transform:scaleX(0)}}
+.nw-key{list-style:none;margin:2px 0 0;padding:0;display:grid;grid-template-columns:1fr;gap:6px}
+.nw-key li{display:flex;align-items:center;gap:8px;font-size:var(--t-s);color:var(--sub);min-width:0}
+.nw-key i{width:8px;height:8px;border-radius:50%;flex-shrink:0}
+.nw-key span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis}
+.nw-key b{font-weight:400;color:var(--ink);font-variant-numeric:tabular-nums}
+.nw-stale{display:flex;align-items:center;gap:10px;margin-top:6px;padding:10px 12px;border-radius:12px;border:1px solid var(--line);background:var(--tile-2);color:var(--ink);text-align:left;font-size:var(--t-s)}
+.nw-stale span:not(.dot){flex:1}
+.nw-stale b{font-weight:500;color:var(--accent);white-space:nowrap}
+.w-nav .v.warn{color:var(--accent);font-size:inherit}
+.rows .v .age{display:block;text-align:right;font-size:var(--t-s)}
+.inv-read{display:flex;flex-direction:column;gap:10px;min-height:0}
+.inv-read .btn svg{margin-right:8px}
+.inv-row,.inv-new{display:grid;gap:8px;padding:12px 0;border-top:1px solid var(--line)}
+.inv-row{grid-template-columns:minmax(0,1fr) auto;align-items:center}
+.inv-row .rate-ask{grid-column:1/-1}
+.inv-row.set .st2 > span:first-child::after{content:" ✓";color:var(--accent)}
+.inv-in{display:flex;align-items:center;gap:6px}
+.inv-in .field{width:8.5em;text-align:right;font-variant-numeric:tabular-nums}
+.inv-new.off > :not(.inv-on){opacity:.4}
+.inv-new .two{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+.inv-on{display:flex;align-items:center;gap:8px;font-size:var(--t-s);color:var(--sub)}
+.rate-ask{display:flex;flex-direction:column;gap:6px}
+.rate-ask .chips{flex-wrap:wrap;margin-inline:0;padding-inline:0;overflow:visible}
+.inv-save{position:sticky;bottom:calc(var(--bar, 0px) + 16px + env(safe-area-inset-bottom,0px));z-index:5}
+@media (prefers-reduced-motion: reduce){.nw-bar i{animation:none}}

@@ -39,6 +39,7 @@ import { useShopPresence } from '@/data/presence';
 import { Whiskers } from '@/ui/Whiskers';
 import { Odometer } from '@/n2/Odometer';
 import { useFlip } from '@/ui/motion';
+import { isStale } from '@/lib/inventory';
 import { withVT } from '@/ui/vt';
 
 export function Top({ title, right }: { title: string; right?: ReactNode }) {
@@ -112,7 +113,7 @@ type Need = NowItem & { act?: { label: string; run: () => void }; tick?: () => P
 
 export function Now() {
   const { partner, me, house } = useSession();
-  const { deadlines, on, chores, warranties, hk, hkMessages, cars, todos, gym, events, expenses, receiptItems, shop } = useHouse();
+  const { deadlines, on, chores, warranties, hk, hkMessages, cars, todos, gym, events, expenses, receiptItems, shop, assets, snapshots } = useHouse();
   const { open, toast } = useOverlays();
   const casa = useCasa();
   const tickIt = useTick();
@@ -170,6 +171,13 @@ export function Now() {
   if (hkCard?.monthly_pay) for (const p of payDue({ ...hkCard, monthly_pay: Number(hkCard.monthly_pay) }, hkPaid, today))
     items.push({ key: `hkpay:${p.month}`, rank: p.late > 0 ? 0 : p.late >= -2 ? 1 : 2, due: p.due, urgent: p.late >= -2, t: p.late < 0 ? `Preparar o housekeeping de ${monthName(p.month)}` : `Housekeeping de ${monthName(p.month)}`,
       s: p.late < 0 ? `${eur(toU(hkCard.monthly_pay), 0)} € para ${hkCard.name}, ${dayLabel(p.due)}. Ainda dá tempo, com calma.` : `${eur(toU(hkCard.monthly_pay), 0)} € para ${hkCard.name}, ${p.late > 0 ? 'era para ' : 'paga-se '}${dayLabel(p.due)}.`, to: '/housekeeping', act: { label: 'Paguei', run: () => hkPay(hkCard, p.month) } });
+  // Património: as contas de quem vê (e as dos dois) com o valor de há mais de um mês. Uma vez por mês, sem insistir.
+  if (on('patrimonio') && me) {
+    const lastOn = new Map<string, string>();
+    for (const x of snapshots.rows) if ((lastOn.get(x.asset_id) ?? '') < x.on_date) lastOn.set(x.asset_id, x.on_date);
+    const old = assets.rows.filter((a) => !a.archived && (a.owner_id === me.id || a.owner_id === null) && isStale(lastOn.get(a.id) ?? null, today));
+    if (old.length) items.push({ key: `wealth:${today.slice(0, 7)}`, rank: 4, t: 'Atualizar o património', s: `${old.length === 1 ? '1 conta' : `${old.length} contas`} com o valor de há mais de um mês. Com prints do banco, é um minuto.`, to: '/patrimonio/atualizar' });
+  }
   // Ginásio: a próxima avaliação (de n em n semanas desde a última).
   const gnext = on('ginasio') && gym.prefs ? nextCheck(gym.rows, gym.prefs.every_weeks, today) : null;
   if (gnext && gnext.late >= 0) items.push({ key: `gym:${gnext.due}`, rank: 3, due: gnext.due, t: 'Avaliação no ginásio', s: gnext.late > 0 ? `Era ${dayLabel(gnext.due)}. Os números são só teus.` : 'Hoje é dia. Os números são só teus.', to: '/ginasio' });
