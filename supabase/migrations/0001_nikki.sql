@@ -2496,3 +2496,74 @@ alter table nikki.receipt_items add column if not exists store text check (lengt
 -- Património: o rendimento anual confirmado (a app pergunta na dúvida e deixa de perguntar depois de responderem).
 alter table nikki.assets add column if not exists return_set_at timestamptz;
 comment on column nikki.assets.return_set_at is 'Quando alguém confirmou o rendimento anual (a app deixa de perguntar).';
+
+-- ───────────────────────── Carteira: posições dentro das contas ─────────────────────────
+-- Uma conta (uma plataforma: «XTB - ETF») pode ter posições (cada ETF, ação ou cripto lá dentro). O mesmo ativo em
+-- plataformas diferentes junta-se pela chave (ISIN, senão ticker, senão o nome). O total da conta continua em
+-- asset_snapshots (a soma das posições do dia, confirmada por quem atualiza).
+create table if not exists nikki.holdings (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references nikki.households (id) on delete cascade,
+  asset_id uuid not null references nikki.assets (id) on delete cascade,
+  key text not null,
+  name text not null,
+  isin text,
+  ticker text,
+  kind text not null default 'etf' check (kind in ('etf', 'acoes', 'cripto', 'fundos', 'obrigacoes', 'outro')),
+  created_at timestamptz not null default now(),
+  unique (asset_id, key)
+);
+create index if not exists holdings_house on nikki.holdings (household_id);
+
+create table if not exists nikki.holding_snapshots (
+  holding_id uuid not null references nikki.holdings (id) on delete cascade,
+  household_id uuid not null references nikki.households (id) on delete cascade,
+  on_date date not null,
+  value numeric(14, 2) not null check (value >= 0),
+  cost numeric(14, 2) check (cost >= 0),
+  qty numeric(20, 8),
+  created_at timestamptz not null default now(),
+  primary key (holding_id, on_date)
+);
+create index if not exists holding_snapshots_house on nikki.holding_snapshots (household_id, on_date);
+
+-- Análises da carteira feitas pelo Claude: só quem pediu as vê (cada um analisa a sua carteira).
+create table if not exists nikki.portfolio_reviews (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references nikki.households (id) on delete cascade,
+  profile_id uuid not null references nikki.profiles (id) on delete cascade,
+  created_at timestamptz not null default now(),
+  trigger text not null default 'pedido' check (trigger in ('pedido', 'mensal')),
+  model text not null,
+  basis jsonb not null,
+  review jsonb not null
+);
+create index if not exists portfolio_reviews_who on nikki.portfolio_reviews (profile_id, created_at desc);
+
+do $$
+declare t text;
+begin
+  foreach t in array array['holdings', 'holding_snapshots', 'portfolio_reviews'] loop
+    execute format('alter table nikki.%I enable row level security', t);
+    execute format('grant all on nikki.%I to service_role', t);
+  end loop;
+  grant select, insert, update, delete on nikki.holdings, nikki.holding_snapshots to authenticated;
+  grant select, delete on nikki.portfolio_reviews to authenticated;
+  if not exists (select 1 from pg_policies where schemaname = 'nikki' and tablename = 'holdings' and policyname = 'holdings_house') then
+    create policy holdings_house on nikki.holdings for all to authenticated using (nikki.is_member(household_id)) with check (nikki.is_member(household_id));
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'nikki' and tablename = 'holding_snapshots' and policyname = 'holding_snapshots_house') then
+    create policy holding_snapshots_house on nikki.holding_snapshots for all to authenticated using (nikki.is_member(household_id)) with check (nikki.is_member(household_id));
+  end if;
+  if not exists (select 1 from pg_policies where schemaname = 'nikki' and tablename = 'portfolio_reviews' and policyname = 'portfolio_reviews_own') then
+    create policy portfolio_reviews_own on nikki.portfolio_reviews for select to authenticated using (profile_id = auth.uid() and nikki.is_member(household_id));
+    create policy portfolio_reviews_del on nikki.portfolio_reviews for delete to authenticated using (profile_id = auth.uid() and nikki.is_member(household_id));
+  end if;
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime') then
+    foreach t in array array['holdings', 'holding_snapshots', 'portfolio_reviews'] loop
+      if not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'nikki' and tablename = t) then
+        execute format('alter publication supabase_realtime add table nikki.%I', t);
+      end if;
+    end loop;
+  end if;
+end $$;

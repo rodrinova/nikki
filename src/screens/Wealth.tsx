@@ -16,11 +16,16 @@ import { Top, Hint } from './Home';
 import { Arc } from '@/ui/Arc';
 import { TimeChart } from '@/ui/TimeChart';
 import { Odometer } from '@/n2/Odometer';
+import { byKind, currentPositions, groupBySecurity, perf, POS_KIND, secKey, type Group, type PosKind, type Position, type ReadPosition } from '@/lib/portfolio';
 import { FAMILY_NAME, FAMILY_ORDER, RATE_CHOICES, ageLabel, changeSince, familyOfKind, isStale, matchAccount, needsRate, norm, parseBalance, yields } from '@/lib/inventory';
 
 // Património: a saúde financeira da família e quantos meses vive do que tem. Regras em docs/CALCULOS.md, secção 6.
 
 const money = (u: number) => `${eur(u, 0)} €`;
+/** Euros (número) em texto; com sinal para ganhos e perdas. */
+const eu = (n: number) => money(Math.round(n * 100) * 1000);
+const signed = (n: number) => `${n >= 0 ? '+' : '−'}${eu(Math.abs(n))}`;
+const pct1 = (x: number) => `${x >= 0 ? '+' : '−'}${Math.abs(x * 100).toFixed(1).replace('.', ',')}%`;
 /** Meses livres com uma casa decimal, sempre para baixo (1,97 → 1,9): nunca prometer mais do que há. */
 const fm1 = (v: number) => (Math.floor(Math.min(12, v) * 10 + 1e-9) / 10).toFixed(1).replace('.', ',');
 const ROLE: Record<FundRole, string> = { emergency: 'Fundo de emergência', cushion: 'Fundo para imprevistos' };
@@ -78,6 +83,7 @@ export function Wealth() {
   const stale = mine.filter((a) => isStale(last.get(a.id) ?? null, today)).length;
   const ask = mine.filter((a) => needsRate(a)).length;
   const accounts = w.shown.filter((a) => a.id !== 'salvados').length;
+  const pf = usePortfolio(w);
   return (
     <>
       <Top title="Património" right={<ViewSeg view={view} setView={setView} />} />
@@ -87,6 +93,7 @@ export function Wealth() {
       <Steps w={w} />
       <nav className="tile card rows w-nav" aria-label="Mais do Património">
         <Link className="press" to="/patrimonio/atualizar"><span className="k">Atualizar valores</span><span className={`v${stale || ask ? ' warn' : ''}`}>{stale ? `${stale} por atualizar` : ask ? `${ask} por confirmar` : 'em dia'}<Icon n="chev" s={16} /></span></Link>
+        <Link className="press" to="/patrimonio/carteira"><span className="k">A carteira</span><span className="v">{pf.total ? <>{eu(pf.total)}{pf.perf.pct !== null && <span className={`gain ${pf.perf.pct >= 0 ? 'up' : 'down'}`}> {pct1(pf.perf.pct)}</span>}</> : 'por detalhar'}<Icon n="chev" s={16} /></span></Link>
         <Link className="press" to="/patrimonio/ativos"><span className="k">Contas e investimentos</span><span className="v">{accounts} {accounts === 1 ? 'conta' : 'contas'}<Icon n="chev" s={16} /></span></Link>
         <Link className="press" to="/patrimonio/rendimentos"><span className="k">Rendimentos</span><span className="v">{w.income ? `${money(w.income)}/mês` : 'por indicar'}<Icon n="chev" s={16} /></span></Link>
         <Link className="press" to="/patrimonio/livres"><span className="k">Meses livres</span><span className="v">{fm1(w.fm)} {w.fm === 1 ? 'mês' : 'meses'}<Icon n="chev" s={16} /></span></Link>
@@ -95,7 +102,7 @@ export function Wealth() {
   );
 }
 
-const PARTS: Record<string, string> = { ativos: 'Contas e investimentos', atualizar: 'Atualizar valores', rendimentos: 'Rendimentos', livres: 'Meses livres' };
+const PARTS: Record<string, string> = { carteira: 'A carteira', ativos: 'Contas e investimentos', atualizar: 'Atualizar valores', rendimentos: 'Rendimentos', livres: 'Meses livres' };
 // Páginas que saíram: as conquistas deram lugar aos meses livres; o plano do mês acabou.
 const MOVED: Record<string, string> = { conquistas: '/patrimonio/livres', plano: '/patrimonio' };
 
@@ -117,6 +124,7 @@ export function WealthPart() {
         <Hint>Os valores e os retornos são os que indicam. A NIKKI faz contas simples; não é o vosso gestor de conta (nem cobra comissões).</Hint>
       </>}
       {part === 'atualizar' && <Inventory />}
+      {part === 'carteira' && <Portfolio w={w} />}
       {part === 'rendimentos' && <>
         <div className="wbar"><span className="s">Rendimentos {w.casa ? 'da casa' : 'teus'}</span><button className="tb press" onClick={() => open(<IncomeSheet />)}>Juntar</button></div>
         <Incomes w={w} />
@@ -164,7 +172,7 @@ function Levels({ w }: { w: W }) {
       <div className="lv-rows">
         {row('emergency', LV.emergency, 'Emergência', em, emT, () => open(<FundSheet w={w} role="emergency" />))}
         {row('cushion', LV.cushion, 'Imprevistos', cu, cuT, () => open(<FundSheet w={w} role="cushion" />))}
-        {row('invest', LV.invest, 'Investimentos', inv, null, () => nav('/patrimonio/ativos'))}
+        {row('invest', LV.invest, 'Investimentos', inv, null, () => nav('/patrimonio/carteira'))}
       </div>
     </section>
   );
@@ -188,6 +196,148 @@ function Score({ w }: { w: W }) {
         <p className="s">Níveis: Frágil até 39 · A construir 40 · Sólida 70 · Folgada 90.</p>
       </How>
     </section>
+  );
+}
+
+// ───────────────────────── A carteira ─────────────────────────
+
+const KIND_COLOR: Record<PosKind, string> = { etf: '#FFB27A', acoes: '#FF7A1F', cripto: '#E2532F', fundos: '#F6D2B4', obrigacoes: '#9FB3C8', outro: '#C9B8A8' };
+
+/**
+ * A carteira de quem vê: as posições de hoje das contas à vista (na vista «Eu», só a parte de cada um), juntas por
+ * ativo, e as contas de investimento ainda sem detalhe. O valor de cada conta manda; o que sobra das posições é
+ * dinheiro por investir nessa plataforma.
+ */
+function usePortfolio(w: W) {
+  const { holdings, holdingSnaps } = useHouse();
+  return useMemo(() => {
+    const acc = new Map(w.shown.filter((a) => a.id !== 'salvados').map((a) => [a.id, a]));
+    const raw = currentPositions(holdings.rows, holdingSnaps.rows).filter((p) => acc.has(p.asset_id));
+    const part = (id: string) => (w.casa ? 1 : acc.get(id)!.part);
+    const ps: Position[] = raw.map((p) => ({ ...p, value: p.value * part(p.asset_id), cost: p.cost === null ? null : p.cost * part(p.asset_id) }));
+    const withPos = new Set(ps.map((p) => p.asset_id));
+    const accVal = (id: string) => { const a = acc.get(id)!; return (w.casa ? a.value : a.mine) / U; };
+    const platforms = [...withPos].map((id) => {
+      const items = ps.filter((p) => p.asset_id === id).sort((a, b) => b.value - a.value);
+      const sum = items.reduce((t, p) => t + p.value, 0), value = Math.max(accVal(id), sum);
+      return { id, name: acc.get(id)!.name, value, items, cash: value - sum > 1 ? value - sum : 0, perf: perf(items) };
+    }).sort((a, b) => b.value - a.value);
+    const undetailed = [...acc.values()].filter((a) => familyOfKind(a.kind) === 'investimentos' && !withPos.has(a.id) && accVal(a.id) > 0).map((a) => ({ id: a.id, name: a.name, value: accVal(a.id), kind: a.kind }));
+    const cash = platforms.reduce((t, p) => t + p.cash, 0), und = undetailed.reduce((t, a) => t + a.value, 0);
+    const p = perf(ps);
+    return { ps, groups: groupBySecurity(ps), platforms, undetailed, kinds: byKind(ps), cash, und, perf: p, total: p.value + cash + und };
+  }, [w.shown, w.casa, holdings.rows, holdingSnaps.rows]);
+}
+type Pf = ReturnType<typeof usePortfolio>;
+
+const GainTxt = ({ g, pc }: { g: number | null; pc?: number | null }) => g === null ? null : <span className={`gain ${g >= 0 ? 'up' : 'down'}`}>{signed(g)}{pc != null ? ` (${pct1(pc)})` : ''}</span>;
+
+function PortfolioHead({ pf }: { pf: Pf }) {
+  const segs = [...pf.kinds.map((k) => ({ k: POS_KIND[k.kind], v: k.value, c: KIND_COLOR[k.kind] })), { k: 'Por investir', v: pf.cash, c: 'var(--line)' }, { k: 'Por detalhar', v: pf.und, c: 'var(--sub)' }].filter((x) => x.v > 0.5);
+  const sum = segs.reduce((t, x) => t + x.v, 0) || 1;
+  return (
+    <section className="tile pane networth" aria-label="A carteira">
+      <span className="s">A carteira de investimento</span>
+      <p className="xl"><Odometer inline value={eur(Math.round(pf.total * 100) * 1000, 0)} /><small>€</small></p>
+      {pf.perf.gain !== null
+        ? <p className="nw-ch"><GainTxt g={pf.perf.gain} pc={pf.perf.pct} /> <span className="s">desde a compra{pf.perf.covered < 0.97 ? `, em ${Math.round(pf.perf.covered * (pf.perf.value / (pf.total || 1)) * 100)}% da carteira (onde se sabe o custo)` : ''}</span></p>
+        : <p className="s">{pf.ps.length ? 'O ganho aparece quando os prints mostrarem o valor investido.' : 'Junta prints das corretoras e a NIKKI mostra o que está dentro de cada conta.'}</p>}
+      <div className="nw-bar" role="img" aria-label={segs.map((x) => `${x.k} ${eu(x.v)}`).join(', ')}>{segs.map((x) => <i key={x.k} style={{ flexGrow: x.v / sum, background: x.c }} />)}</div>
+      <ul className="nw-key">{segs.map((x) => <li key={x.k}><i style={{ background: x.c }} /><span>{x.k}</span><b>{eu(x.v)} · {Math.round((x.v / sum) * 100)}%</b></li>)}</ul>
+    </section>
+  );
+}
+
+/** Por ativo: o mesmo ETF ou ação de todas as plataformas numa linha, que se abre para ver plataforma a plataforma. */
+function ByAsset({ pf }: { pf: Pf }) {
+  const name = (id: string) => pf.platforms.find((p) => p.id === id)?.name ?? '';
+  return (
+    <section className="tile card rows pf-list" aria-label="Por ativo">
+      {pf.groups.map((g: Group) => (
+        <details key={g.key} className="pf-g">
+          <summary>
+            <span className="st2"><span>{g.name}</span><span className="s">{[POS_KIND[g.kind], g.ticker, g.items.length > 1 ? `${g.items.length} plataformas` : name(g.items[0].asset_id), `${Math.round((g.perf.value / (pf.total || 1)) * 100)}%`].filter(Boolean).join(' · ')}</span></span>
+            <span className="v">{eu(g.perf.value)}<GainTxt g={g.perf.gain} pc={g.perf.pct} /></span>
+          </summary>
+          <ul>{g.items.map((it) => <li key={it.holding.id}><span>{name(it.asset_id)}</span><span className="v">{eu(it.value)}<GainTxt g={it.cost === null ? null : it.value - it.cost} /></span></li>)}</ul>
+        </details>
+      ))}
+    </section>
+  );
+}
+
+/** Por plataforma: cada conta com o que tem dentro e o dinheiro por investir. */
+function ByPlatform({ pf }: { pf: Pf }) {
+  return (
+    <section className="tile card rows pf-list" aria-label="Por plataforma">
+      {pf.platforms.map((p) => (
+        <details key={p.id} className="pf-g">
+          <summary>
+            <span className="st2"><span>{p.name}</span><span className="s">{p.items.length} {p.items.length === 1 ? 'posição' : 'posições'}{p.cash ? ` · ${eu(p.cash)} por investir` : ''}</span></span>
+            <span className="v">{eu(p.value)}<GainTxt g={p.perf.gain} pc={p.perf.pct} /></span>
+          </summary>
+          <ul>{p.items.map((it) => <li key={it.holding.id}><span>{it.holding.name}</span><span className="v">{eu(it.value)}<GainTxt g={it.cost === null ? null : it.value - it.cost} /></span></li>)}</ul>
+        </details>
+      ))}
+    </section>
+  );
+}
+
+const TIPO: Record<string, { ic: string; label: string }> = { bom: { ic: '✓', label: 'Está bem' }, atencao: { ic: '!', label: 'Atenção' }, ideia: { ic: '→', label: 'Ideia' } };
+
+/**
+ * A análise da carteira pelo Claude, sempre marcada como feita por IA e sem pretensão de aconselhamento. Só entra a
+ * carteira de quem pede (as suas contas e a parte dos dois); só quem pediu a vê.
+ */
+function AiReview({ hasData }: { hasData: boolean }) {
+  const { house, partner } = useSession();
+  const { reviews } = useHouse();
+  const { toast } = useOverlays();
+  const [busy, setBusy] = useState(false);
+  const r = reviews.rows[0];
+  async function run() {
+    if (!house || busy) return;
+    setBusy(true);
+    const { data, error } = await supabase.functions.invoke('portfolio-review', { body: { casa: house.id, trigger: 'pedido' } });
+    setBusy(false);
+    if (error || !data?.review) { toast(data?.error ?? 'A análise não ficou pronta. Tenta outra vez daqui a pouco.'); return; }
+    reviews.reload();
+  }
+  const when = r ? new Date(r.created_at) : null;
+  return (
+    <section className="tile pane ai-review" aria-label="Análise da carteira feita por IA">
+      <div className="ai-top"><span className="ai-badge"><span aria-hidden="true">✦</span> Feito por IA · Claude</span>{when && <span className="s">{shortDate(r!.created_at)}{r!.trigger === 'mensal' ? ' · a do mês' : ''}</span>}</div>
+      <p className="ai-disc">Não é aconselhamento financeiro nem de investimento, e a NIKKI não é consultora. São observações automáticas, que podem estar erradas, para pensar com calma. Antes de decidir, confirma com quem é do ofício.</p>
+      {r ? <>
+        <p className="l ai-sum">{r.review.resumo}</p>
+        <ul className="ai-pts">{r.review.pontos.map((p, j) => <li key={j} className={`t-${p.tipo}`}><i aria-hidden="true">{TIPO[p.tipo]?.ic ?? '→'}</i><span><b>{p.titulo}</b><span className="sr"> ({TIPO[p.tipo]?.label})</span><span className="s">{p.texto}</span></span></li>)}</ul>
+        {r.review.perguntas.length > 0 && <div className="ai-q"><span className="s">Para pensar</span>{r.review.perguntas.map((q, j) => <p key={j}>{q}</p>)}</div>}
+        <p className="s">Com base em {eu(r.basis.total)} de carteira, a {shortDate(`${r.basis.on}T12:00:00`)}.</p>
+      </> : <p className="s" style={{ fontSize: 'var(--t-m)' }}>{hasData ? 'Ainda sem análise. Uma por mês chega sozinha depois de atualizares os valores; ou pede já.' : 'Primeiro, a carteira: junta prints das corretoras em «Atualizar valores».'}</p>}
+      <button type="button" className="btn quiet wide press" disabled={busy || !hasData} onClick={run}>{busy ? <span className="shimmer">O Claude está a olhar para a carteira…</span> : r ? 'Nova análise' : 'Analisar a minha carteira'}</button>
+      <p className="s">Entra só a tua carteira{partner ? ` (e a parte do que é dos dois); a de ${partner.name} fica de fora` : ''}. Só tu vês esta análise.</p>
+    </section>
+  );
+}
+
+/** A carteira: o total e o ganho, o peso de cada tipo, por ativo ou por plataforma, e a análise feita por IA. */
+function Portfolio({ w }: { w: W }) {
+  const pf = usePortfolio(w);
+  const [by, setBy] = useState<'ativo' | 'plataforma'>(() => (store.get('nikki_pf_by') === 'plataforma' ? 'plataforma' : 'ativo'));
+  const pick = (v: 'ativo' | 'plataforma') => { setBy(v); store.set('nikki_pf_by', v); };
+  return (
+    <>
+      <PortfolioHead pf={pf} />
+      {pf.ps.length > 0 && <>
+        <div className="seg" role="group" aria-label="Ver"><button className="press" aria-pressed={by === 'ativo'} onClick={() => pick('ativo')}>Por ativo</button><button className="press" aria-pressed={by === 'plataforma'} onClick={() => pick('plataforma')}>Por plataforma</button></div>
+        {by === 'ativo' ? <ByAsset pf={pf} /> : <ByPlatform pf={pf} />}
+      </>}
+      {pf.undetailed.length > 0 && <section className="tile card rows" aria-label="Por detalhar">
+        <div><span className="s">Por detalhar</span><span className="s">{eu(pf.und)}</span></div>
+        {pf.undetailed.map((a) => <Link key={a.id} className="press" to="/patrimonio/atualizar"><span className="st2"><span>{a.name}</span><span className="s">Um print desta conta mostra o que tem dentro</span></span><span className="v">{eu(a.value)}</span></Link>)}
+      </section>}
+      <AiReview hasData={pf.total > 0} />
+    </>
   );
 }
 
@@ -388,8 +538,8 @@ function Assets({ w }: { w: W }) {
   );
 }
 
-type ReadLine = { label: string; value: number; rate: number | null; kind: string; match: string | null };
-type NewAcc = { key: string; on: boolean; name: string; value: string; kind: AssetKind; rate: number | null; shared: boolean };
+type ReadLine = { label: string; value: number; rate: number | null; kind: string; match: string | null; positions?: ReadPosition[] };
+type NewAcc = { key: string; on: boolean; name: string; value: string; kind: AssetKind; rate: number | null; shared: boolean; positions: ReadPosition[] };
 
 /** Reduz uma imagem (no máximo 1600 px) e devolve-a em base64, para os prints irem leves. */
 async function shrink(f: File): Promise<{ media_type: string; data: string }> {
@@ -415,13 +565,24 @@ function RateAsk({ kind, value, onPick, note }: { kind: string; value: number | 
   );
 }
 
+/** As posições lidas de um print, para conferir antes de guardar. */
+function PosList({ ps }: { ps: ReadPosition[] }) {
+  const p = perf(ps);
+  return (
+    <details className="inv-pos">
+      <summary className="s">{ps.length} {ps.length === 1 ? 'posição' : 'posições'} lá dentro · {eu(p.value)}{p.gain !== null ? ` · ${signed(p.gain)}` : ''}</summary>
+      <ul>{ps.map((x, j) => <li key={j}><span>{x.name}{x.ticker ? <span className="s"> {x.ticker}</span> : null}</span><span className="v">{eu(x.value)}{x.cost !== null ? <span className={`s ${x.value >= x.cost ? 'up' : 'down'}`}> {signed(x.value - x.cost)}</span> : null}</span></li>)}</ul>
+    </details>
+  );
+}
+
 /**
  * Atualizar valores: todas as contas de quem vê (as suas e as dos dois) numa lista, para escrever número a número, ou
  * colar prints do banco que o Claude lê. Na dúvida sobre quanto rende uma conta, pergunta. Nada se guarda sem «Guardar».
  */
 function Inventory() {
   const { me, partner, house } = useSession();
-  const { assets, snapshots } = useHouse();
+  const { assets, snapshots, holdings, holdingSnaps, reviews } = useHouse();
   const { toast } = useOverlays();
   const nav = useNavigate();
   const last = useLastOn();
@@ -441,6 +602,7 @@ function Inventory() {
   const [vals, setVals] = useState<Record<string, string>>({});
   const [rates, setRates] = useState<Record<string, number>>({});
   const [read, setRead] = useState<Record<string, { rate: number | null }>>({});
+  const [pos, setPos] = useState<Record<string, ReadPosition[]>>({});
   const [news, setNews] = useState<NewAcc[]>([]);
   const [busy, setBusy] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -456,18 +618,18 @@ function Inventory() {
       const { data, error } = await supabase.functions.invoke('wealth-read', { body: { casa: house.id, images } });
       const lines = (data?.lines ?? []) as ReadLine[];
       if (error || !lines.length) { setSaid(data?.error ?? 'Não deu para ler. Escreve os valores à mão.'); return; }
-      const v: Record<string, string> = {}, r: Record<string, { rate: number | null }> = {}, add: NewAcc[] = [];
+      const v: Record<string, string> = {}, r: Record<string, { rate: number | null }> = {}, ps: Record<string, ReadPosition[]> = {}, add: NewAcc[] = [];
       for (const l of lines) {
         const id = matchAccount(l, mine);
-        if (id) { v[id] = eur(toU(l.value.toFixed(2))).replace(/\s/g, ''); r[id] = { rate: l.rate }; }
-        else add.push({ key: `${l.label}:${add.length}`, on: true, name: l.label, value: eur(toU(l.value.toFixed(2))).replace(/\s/g, ''), kind: (l.kind in KINDS ? l.kind : 'outro') as AssetKind, rate: l.rate, shared: false });
+        if (id) { v[id] = eur(toU(l.value.toFixed(2))).replace(/\s/g, ''); r[id] = { rate: l.rate }; if (l.positions?.length) ps[id] = l.positions; }
+        else add.push({ key: `${l.label}:${add.length}`, on: true, name: l.label, value: eur(toU(l.value.toFixed(2))).replace(/\s/g, ''), kind: (l.kind in KINDS ? l.kind : 'outro') as AssetKind, rate: l.rate, shared: false, positions: l.positions ?? [] });
       }
-      setVals((x) => ({ ...x, ...v })); setRead((x) => ({ ...x, ...r }));
+      setVals((x) => ({ ...x, ...v })); setRead((x) => ({ ...x, ...r })); setPos((x) => ({ ...x, ...ps }));
       setNews((x) => [...x, ...add.filter((n) => !x.some((y) => norm(y.name) === norm(n.name)))]);
       // A taxa que o print mostra entra como resposta (pode mudar-se).
       setRates((x) => ({ ...x, ...Object.fromEntries(Object.entries(r).filter(([, y]) => y.rate !== null).map(([k, y]) => [k, y.rate!])) }));
-      const n = Object.keys(v).length;
-      setSaid(`Li ${n} ${n === 1 ? 'valor' : 'valores'}${add.length ? ` e ${add.length} ${add.length === 1 ? 'conta nova' : 'contas novas'}` : ''}. Confere e guarda.`);
+      const n = Object.keys(v).length, np = lines.reduce((t, l) => t + (l.positions?.length ?? 0), 0);
+      setSaid(`Li ${n} ${n === 1 ? 'valor' : 'valores'}${add.length ? ` e ${add.length} ${add.length === 1 ? 'conta nova' : 'contas novas'}` : ''}${np ? `, com ${np} ${np === 1 ? 'posição' : 'posições'} lá dentro` : ''}. Confere e guarda.`);
     } catch { setSaid('Não deu para ler. Escreve os valores à mão.'); }
     finally { setBusy(false); }
   }
@@ -494,15 +656,33 @@ function Inventory() {
       const r = await supabase.from('assets').update({ expected_return: rates[id], return_set_at: new Date().toISOString() }).eq('id', id);
       if (r.error) err = r.error.message;
     }
+    // As posições de cada conta (o mesmo ativo junta-se pela chave; o valor do dia fica com o custo, se se souber).
+    let posSaved = 0;
+    async function savePositions(assetId: string, ps: ReadPosition[]) {
+      if (!ps.length) return;
+      const hs = await supabase.from('holdings').upsert(ps.map((p) => ({ household_id: house!.id, asset_id: assetId, key: secKey(p), name: p.name, isin: p.isin, ticker: p.ticker, kind: p.kind })), { onConflict: 'asset_id,key' }).select('id, key');
+      if (hs.error) { err = hs.error.message; return; }
+      const idOf = new Map((hs.data as { id: string; key: string }[]).map((h) => [h.key, h.id]));
+      // Duas linhas com a mesma chave na mesma conta (ex.: o mesmo ETF em dois blocos do print) somam-se.
+      const by = new Map<string, { value: number; cost: number | null; qty: number | null }>();
+      for (const p of ps) { const k = secKey(p), c = by.get(k); by.set(k, c ? { value: c.value + p.value, cost: c.cost === null || p.cost === null ? null : c.cost + p.cost, qty: c.qty === null || p.qty === null ? null : c.qty + p.qty } : { value: p.value, cost: p.cost, qty: p.qty }); }
+      const sn = await supabase.from('holding_snapshots').upsert([...by].filter(([k]) => idOf.has(k)).map(([k, x]) => ({ holding_id: idOf.get(k)!, household_id: house!.id, on_date: today, value: x.value.toFixed(2), cost: x.cost === null ? null : x.cost.toFixed(2), qty: x.qty })), { onConflict: 'holding_id,on_date' });
+      if (sn.error) err = sn.error.message; else posSaved += by.size;
+    }
+    for (const a of changes) if (pos[a.id]?.length) await savePositions(a.id, pos[a.id]);
     for (const x of adds) {
       const r = await supabase.from('assets').insert({ household_id: house.id, owner_id: x.shared && partner ? null : me.id, name: x.name.trim().slice(0, 60), kind: x.kind, expected_return: x.rate ?? RETURN[x.kind], return_set_at: x.rate !== null || !yields(x.kind) ? new Date().toISOString() : null, role: null, invested: liqOf(x.kind) !== 'out' }).select('id').single();
       if (r.error) { err = r.error.message; continue; }
-      const s2 = await supabase.from('asset_snapshots').upsert({ asset_id: (r.data as { id: string }).id, household_id: house.id, on_date: today, value: parseBalance(x.value)! }, { onConflict: 'asset_id,on_date' });
+      const newId = (r.data as { id: string }).id;
+      const s2 = await supabase.from('asset_snapshots').upsert({ asset_id: newId, household_id: house.id, on_date: today, value: parseBalance(x.value)! }, { onConflict: 'asset_id,on_date' });
       if (s2.error) err = s2.error.message;
+      await savePositions(newId, x.positions);
     }
     setSaving(false);
-    assets.reload(); snapshots.reload();
+    assets.reload(); snapshots.reload(); holdings.reload(); holdingSnaps.reload();
     if (err) { toast(`Ficou a meio: ${err}`); return; }
+    // Com posições novas, a análise mensal da carteira corre sozinha (no máximo uma por mês; o servidor decide).
+    if (posSaved) supabase.functions.invoke('portfolio-review', { body: { casa: house.id, trigger: 'mensal' } }).then(({ data }) => { if (data?.review) { reviews.reload(); toast('A análise da carteira deste mês está pronta.', { ok: true }); } }).catch(() => {});
     const n = snaps.length + adds.length;
     toast(n ? `${n} ${n === 1 ? 'valor guardado' : 'valores guardados'}. O património está em dia.` : 'Guardado.', { ok: true });
     nav('/patrimonio');
@@ -531,6 +711,7 @@ function Inventory() {
                 <input className="field" inputMode="decimal" aria-label={`Valor de hoje: ${a.name}`} placeholder={l ? eur(l.v).replace(/\s/g, '') : '0,00'} value={vals[a.id] ?? ''} onChange={(e) => setVals((x) => ({ ...x, [a.id]: e.target.value }))} />
                 {l && !vals[a.id] && old && <button type="button" className="tb press" onClick={() => setVals((x) => ({ ...x, [a.id]: eur(l.v).replace(/\s/g, '') }))}>Igual</button>}
               </span>
+              {pos[a.id]?.length ? <PosList ps={pos[a.id]} /> : null}
               {ask && <RateAsk kind={a.kind} value={rates[a.id] ?? (needsRate(a) ? undefined : Number(a.expected_return))} onPick={(v) => setRates((x) => ({ ...x, [a.id]: v }))}
                 note={pr?.rate != null && pr.rate !== Number(a.expected_return) ? `O print diz ${String(pr.rate).replace('.', ',')}% por ano (tinhas ${String(Number(a.expected_return)).replace('.', ',')}%). Qual fica?` : 'Quanto rende por ano? (está a 0%)'} />}
             </div>
@@ -551,6 +732,7 @@ function Inventory() {
                 <select className="field" aria-label="Tipo" value={x.kind} onChange={(e) => up({ kind: e.target.value as AssetKind })}>{(Object.keys(KINDS) as AssetKind[]).map((k) => <option key={k} value={k}>{KINDS[k].name}</option>)}</select>
               </span>
               {partner && <div className="seg sm" role="group" aria-label="De quem"><button type="button" className="press" aria-pressed={!x.shared} onClick={() => up({ shared: false })}>Minha</button><button type="button" className="press" aria-pressed={x.shared} onClick={() => up({ shared: true })}>Dos dois</button></div>}
+              {x.positions.length ? <PosList ps={x.positions} /> : null}
               {yields(x.kind) && <RateAsk kind={x.kind} value={x.rate} onPick={(v) => up({ rate: v })} note={x.rate === null ? 'Quanto rende por ano?' : 'Rendimento por ano (do print)'} />}
             </div>
           );

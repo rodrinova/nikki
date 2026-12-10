@@ -14,6 +14,7 @@ import type { Bill, BillPayment } from '@/lib/home';
 import type { Chore, Todo } from '@/lib/chores';
 import type { Repeat } from '@/lib/agenda';
 import type { HkLog, HkTask } from '@/lib/hk';
+import type { HoldingRow, HoldingSnap } from '@/lib/portfolio';
 import type { Assessment, GymField } from '@/lib/gym';
 
 export interface ExpenseRow extends Expense { created_by: string; note: string | null; created_at: string; car_id?: string | null; source?: string; occasion_id?: string | null; receipt_path?: string | null; receipt_read_at?: string | null; merchant_nif?: string | null; joint?: boolean }
@@ -33,6 +34,8 @@ export interface BillRow extends Bill { owner_id: string | null; home_id: string
 export interface CarRow { id: string; owner_id: string | null; name: string; plate: string | null; annual_insurance: number | string; annual_tax: number | string; annual_other: number | string; archived: boolean; created_at: string; registered_on: string | null; insurer: string | null; insurance_renews_on: string | null; tank_litres: number | string | null; energy: 'combustao' | 'eletrico' }
 export interface EventRow { id: string; title: string; starts_at: string; ends_at: string | null; all_day: boolean; owner_id: string | null; private: boolean; created_by: string; location: string | null; kind: 'event' | 'birthday'; repeat: Repeat; weekdays: number[] | null; month_mode: 'day' | 'nth'; until_on: string | null; skip_dates: string[] | null; remind_days: number | null; ask_share?: boolean }
 export interface AssetRow { id: string; owner_id: string | null; name: string; kind: string; expected_return: number | string; role: 'emergency' | 'cushion' | 'both' | null; archived: boolean; created_at: string; return_set_at?: string | null }
+export interface ReviewPoint { tipo: 'bom' | 'atencao' | 'ideia'; titulo: string; texto: string }
+export interface ReviewRow { id: string; created_at: string; trigger: 'pedido' | 'mensal'; model: string; basis: { on: string; total: number; detailed: number; gain: number | null; pct: number | null; positions: unknown[]; undetailed: unknown[] }; review: { resumo: string; pontos: ReviewPoint[]; perguntas: string[] } }
 export interface SnapshotRow { asset_id: string; on_date: string; value: number | string; created_at: string }
 export interface IncomeRow { id: string; profile_id: string; kind: 'salario' | 'alimentacao' | 'complemento' | 'outro'; label: string | null; amount: number | string | null; times_per_year: number; mode: 'fixed' | 'log' }
 export interface IncomeEntryRow extends MoneyIn { income_id: string | null; note: string | null; created_at: string; created_by: string }
@@ -153,6 +156,10 @@ function useHouseData() {
     goals: useLive<GoalRow>('goals', h, 'id, owner_id, title, metric, target, start_value, due_on, status, created_by, created_at', { column: 'created_at' }),
     assets: useLive<AssetRow>('assets', ph, 'id, owner_id, name, kind, expected_return, role, archived, created_at, return_set_at', { column: 'created_at' }),
     snapshots: useLive<SnapshotRow>('asset_snapshots', ph, 'asset_id, on_date, value, created_at', { column: 'on_date' }),
+    // A carteira: as posições dentro das contas e os seus valores; as análises (só as de quem vê, pela regra de acesso).
+    holdings: useLive<HoldingRow>('holdings', ph, 'id, asset_id, key, name, isin, ticker, kind', { column: 'created_at' }),
+    holdingSnaps: useLive<HoldingSnap>('holding_snapshots', ph, 'holding_id, on_date, value, cost, qty', { column: 'on_date' }),
+    reviews: useLive<ReviewRow>('portfolio_reviews', ph, 'id, created_at, trigger, model, basis, review', { column: 'created_at', ascending: false }),
     incomes: useLive<IncomeRow>('incomes', ph, 'id, profile_id, kind, label, amount, times_per_year, mode', { column: 'created_at' }),
     // As entradas de dinheiro registam-se no Dinheiro (sem depender do Património); as fontes de rendimento são do Património.
     incomeEntries: useLive<IncomeEntryRow>('income_entries', h, 'id, income_id, received_on, amount, note, created_at, created_by, received_by, kind, category, occasion_id, split, other_id, payer_share', { column: 'received_on', ascending: false }),
