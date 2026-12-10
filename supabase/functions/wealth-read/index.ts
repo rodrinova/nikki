@@ -34,6 +34,10 @@ Encontra cada conta, depósito, certificado ou investimento que tenha um saldo o
   · "qty": a quantidade (unidades, ações, moedas), se aparecer; senão null.
   Nunca uses a variação do dia como ganho. Se só houver percentagem de ganho, calcula o "gain" em euros a partir do valor.
   O "value" da conta é o total da conta (se o print só mostra as posições, a soma delas mais o dinheiro por investir).
+Dinheiro e investimentos da mesma plataforma são SEMPRE duas linhas: o dinheiro (saldo, «cash», conta com juros) numa
+linha «<Plataforma> - Dinheiro» (kind remunerada, ou ordem se não render juros) e os investimentos noutra,
+«<Plataforma> - Investimentos» (com as posições). A cripto, quando a app a mostra à parte, é uma terceira linha
+«<Plataforma> - Cripto» (kind cripto). Nunca somes o dinheiro ao valor dos investimentos.
 Não inventes contas: só o que se lê nas imagens. Se a mesma conta aparecer em várias imagens, uma linha só.
 Ignora cartões de crédito, empréstimos, movimentos e totais gerais da app.
 As contas que já existem (com as posições que já se conhecem):
