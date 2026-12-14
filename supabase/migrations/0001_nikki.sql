@@ -2567,3 +2567,14 @@ begin
     end loop;
   end if;
 end $$;
+
+-- Mensagens da Nikki para mostrar ao abrir a app (sem depender das notificações): até a pessoa as marcar como lidas.
+alter table nikki.nikki_chats add column if not exists notice_at timestamptz;
+alter table nikki.nikki_chats add column if not exists seen_at timestamptz;
+comment on column nikki.nikki_chats.notice_at is 'Mensagem da Nikki para mostrar ao abrir a app (até seen_at).';
+create or replace function nikki.nikki_seen(c uuid) returns void
+language sql security definer set search_path = '' as $$
+  update nikki.nikki_chats set seen_at = now() where id = c and profile_id = auth.uid() and seen_at is null;
+$$;
+revoke all on function nikki.nikki_seen(uuid) from public, anon;
+grant execute on function nikki.nikki_seen(uuid) to authenticated;

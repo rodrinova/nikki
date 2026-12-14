@@ -2026,3 +2026,11 @@ html[data-tab="l"]::view-transition-new(root){animation:300ms var(--ease-drawer)
 .pf-type-n{display:inline-flex;align-items:center;gap:8px;font-weight:500}
 .pf-type-n i{width:9px;height:9px;border-radius:50%}
 .pf-type .v{display:flex;flex-direction:column;align-items:flex-end;font-variant-numeric:tabular-nums;color:var(--sub);font-size:var(--t-s)}
+
+/* Mensagem da Nikki ao abrir a app */
+.nk-notice{position:fixed;inset:0;z-index:85;display:grid;place-items:end center;padding:16px 16px calc(env(safe-area-inset-bottom,0px) + 16px);background:rgba(5,8,12,.55);-webkit-backdrop-filter:blur(6px);backdrop-filter:blur(6px);animation:in 260ms var(--ease-out) both}
+.nk-notice-card{width:100%;max-width:520px;display:flex;flex-direction:column;gap:14px;padding:20px;border-radius:24px;background:var(--tile);border:1px solid var(--line);box-shadow:0 20px 60px rgba(0,0,0,.45)}
+.nk-notice-top{display:flex;align-items:center;gap:10px}
+.nk-notice-text{white-space:pre-line;font-size:var(--t-m);line-height:1.45}
+.nk-notice-act{display:flex;flex-direction:column;gap:8px}
+@media (prefers-reduced-motion: reduce){.nk-notice{animation:none}}
