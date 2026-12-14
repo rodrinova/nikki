@@ -4,12 +4,14 @@ import { useNavigate } from 'react-router-dom';
 import { Face } from '@/brand/Face';
 import { DEMO, supabase } from '@/lib/supabase';
 import { useSession } from '@/data/session';
+import { store } from '@/lib/store';
 
 interface Notice { id: string; title: string | null; messages: { role: string; text: string }[] }
 
 /**
- * Uma mensagem da Nikki que aparece ao abrir a app (e ao voltar a ela), até a pessoa a ler: uma conversa da Nikki
- * marcada com notice_at e ainda sem seen_at. Não depende das notificações estarem ligadas. Só a própria pessoa a vê.
+ * Uma mensagem da Nikki que aparece UMA vez, ao abrir a app: uma conversa da Nikki marcada com notice_at e ainda sem
+ * seen_at. Fica dada como vista no momento em que aparece (na base e neste aparelho), por isso não volta a aparecer, nem
+ * que o pedido à base falhe. Não depende das notificações. Só a própria pessoa a vê.
  */
 export function NikkiNotice() {
   const { me, house } = useSession();
@@ -19,18 +21,24 @@ export function NikkiNotice() {
     if (DEMO || !me || !house) return;
     let live = true;
     const look = () => {
-      if (document.visibilityState !== 'visible') return;
       supabase.from('nikki_chats').select('id, title, messages').eq('household_id', house.id).eq('profile_id', me.id)
         .not('notice_at', 'is', null).is('seen_at', null).order('notice_at').limit(1).maybeSingle()
-        .then(({ data }) => { if (live && data) setN(data as Notice); });
+        .then(({ data }) => {
+          if (!live || !data) return;
+          const k = `nikki_notice_${data.id}`;
+          if (store.get(k)) { supabase.rpc('nikki_seen', { c: data.id }).then(() => undefined, () => undefined); return; }
+          // Vista já: aparece esta vez e mais nenhuma.
+          store.set(k, '1');
+          supabase.rpc('nikki_seen', { c: data.id }).then(() => undefined, () => undefined);
+          setN(data as Notice);
+        });
     };
     look();
-    document.addEventListener('visibilitychange', look);
-    return () => { live = false; document.removeEventListener('visibilitychange', look); };
-  }, [me, house]);
+    return () => { live = false; };
+  }, [me?.id, house?.id]); // eslint-disable-line react-hooks/exhaustive-deps
   if (!n) return null;
   const text = [...n.messages].reverse().find((m) => m.role === 'assistant')?.text ?? '';
-  const seen = () => { void supabase.rpc('nikki_seen', { c: n.id }); setN(null); };
+  const seen = () => setN(null);
   return createPortal(
     <div className="nk-notice" role="dialog" aria-modal="true" aria-label={n.title ?? 'Mensagem da Nikki'}>
       <div className="nk-notice-card">
