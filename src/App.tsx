@@ -34,6 +34,7 @@ import { useSalvagePartnerCode } from '@/data/salvagePartner';
 import { useToggleModule } from '@/screens/Modules';
 import type { ModuleKey } from '@/lib/modules';
 import { Tour } from '@/ui/Tour';
+import { NikkiNotice } from '@/ui/NikkiNotice';
 import { moduleOf } from '@/lib/modules';
 
 // Ecrãs menos usados (ou só de algumas pessoas): só se carregam quando se abrem.
@@ -341,6 +342,7 @@ function Shell() {
       <Snow />
       <LockGate />
       <TourHost />
+      <NikkiNotice />
       <SheetHost />
     </HouseProvider>
   );
