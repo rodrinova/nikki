@@ -1,6 +1,7 @@
 // Notificações (Web Push). Chamada de 15 em 15 minutos pelo pg_cron (cabeçalho x-cron-secret): envia o resumo das
 // hora que cada pessoa escolheu (morning_at) a quem o tem ligado, as respostas aos pedidos de tarefas e os avisos que não esperam (o que se paga hoje ou já passou, mensagens do housekeeping),
-// cada um uma só vez (push_sent). Também aceita {test:true} da app, com a sessão, para um «Experimentar».
+// cada um uma só vez (push_sent). Também aceita {test:true} da app, com a sessão, para um «Experimentar», e
+// {notify} do servidor (com o segredo) para um recado a uma pessoa.
 // As chaves VAPID e o segredo do agendamento estão em nikki.push_config (só a chave de serviço lê): na primeira
 // volta, sem chaves, a função cria-as e guarda-as. A app lê a pública por rpc('push_public_key').
 
@@ -98,6 +99,15 @@ Deno.serve(async (req) => {
     return json({ sent: n });
   }
   if (req.headers.get('x-cron-secret') !== cfg.cron_secret) return json({ error: 'não autorizado' }, 401);
+  // Um recado para uma pessoa (só do servidor, com o segredo): {notify: {profile_id, title, body, url}}. A url abre o
+  // recado inteiro na app (ex.: uma conversa da Nikki); a notificação leva só o começo.
+  if (body.notify?.profile_id) {
+    const n = body.notify as { profile_id: string; title?: string; body?: string; url?: string };
+    const { data } = await admin.from('push_subs').select('*').eq('profile_id', n.profile_id);
+    let sent = 0;
+    for (const s of (data ?? []) as Sub[]) if (await send(s, { title: String(n.title ?? 'NIKKI').slice(0, 60), body: String(n.body ?? '').slice(0, 180), url: String(n.url ?? '/') })) sent++;
+    return json({ sent, devices: (data ?? []).length });
+  }
 
   const { day: today, hour, hm } = lisbon();
   if (body.check) return json({ ok: true, today, hour, tz: new Date().getTimezoneOffset(), julho: lisbonLocal('2026-07-01T18:30:00Z'), janeiro: lisbonLocal('2026-01-15T18:30:00Z') }); // para verificar a hora
