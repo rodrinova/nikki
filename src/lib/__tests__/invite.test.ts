@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { addressFrom, attendeesOf, fromPartstat, googleTemplate, toPartstat, validEmail, whenLabel } from '../invite';
+import { addressFrom, attendeesOf, bestEmail, isApple, fromPartstat, googleTemplate, toPartstat, validEmail, whenLabel } from '../invite';
 import { buildIcs } from '../ical';
 
 const ev = { id: 'e1', title: 'Almoço, aniversário', starts_at: '2027-01-03T13:00:00.000Z', ends_at: '2027-01-03T15:00:00.000Z', all_day: false, location: 'Casa do Pedro\nLargo Capela 4' };
@@ -31,6 +31,14 @@ describe('convites', () => {
   it('lê as respostas mesmo dobradas e com outros parâmetros pelo meio', () => {
     const ics = 'BEGIN:VEVENT\r\nATTENDEE;CN=Ana;CUTYPE=INDIVIDUAL;EMAIL=ana@gmail.com;PARTSTAT=DECLINED;SCHEDULE-STATUS=2.0:mai\r\n lto:Ana@Gmail.com\r\nEND:VEVENT';
     expect(attendeesOf(ics)).toEqual([{ email: 'ana@gmail.com', status: 'no' }]);
+  });
+  it('prefere o e-mail do iCloud de um contacto', () => {
+    expect(isApple('Ana@iCloud.com')).toBe(true);
+    expect(isApple('ana@me.com')).toBe(true);
+    expect(isApple('ana@gmail.com')).toBe(false);
+    expect(bestEmail(['ana@gmail.com', ' ana@me.com '])).toBe('ana@me.com');
+    expect(bestEmail(['mau', 'ana@gmail.com'])).toBe('ana@gmail.com');
+    expect(bestEmail([])).toBeNull();
   });
   it('o endereço da conta iCloud', () => {
     const xml = '<d:multistatus><d:response><d:propstat><d:prop><cal:calendar-user-address-set><d:href>urn:uuid:1</d:href><d:href>mailto:outro@me.com</d:href><d:href>mailto:Rodrigo@icloud.com</d:href></cal:calendar-user-address-set></d:prop></d:propstat></d:response></d:multistatus>';

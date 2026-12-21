@@ -2056,3 +2056,5 @@ html[data-tab="l"]::view-transition-new(root){animation:300ms var(--ease-drawer)
 .gi-cal{display:flex;flex-direction:column;gap:8px;margin-top:8px}
 .gi-foot{margin-top:12px;opacity:.6;text-align:center}
 .gi-no{align-self:center;font-size:var(--t-s);opacity:.7}
+.guests-icloud{font-style:normal;font-size:11px;opacity:.65;margin-left:4px}
+.guests-how b{font-weight:500}
