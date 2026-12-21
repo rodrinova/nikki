@@ -92,13 +92,12 @@ export function GuestsBlock({ ev }: { ev: EventRow }) {
           <button type="button" className="tb quiet press" aria-label={`Tirar ${g.name}`} onClick={() => remove(g)}><Icon n="close" s={16} /></button>
         </li>
       ))}</ul> : list && <p className="s">Ninguém de fora, por enquanto. Partilha o link ou convida por e-mail: quem recebe diz se vai e junta-o ao calendário.</p>}
-      <div className="two">
-        <button type="button" className="btn quiet wide press" disabled={busy === 'link'} onClick={share}>{busy === 'link' ? 'A abrir…' : 'Partilhar link'} <Icon n="link" s={18} /></button>
-        <button type="button" className="btn quiet wide press" aria-pressed={form} onClick={() => setForm((f) => !f)}>Por e-mail <Icon n="people" s={18} /></button>
-      </div>
+      {/* Como no iPhone: escolhes o contacto e o convite entra no calendário da pessoa (responde lá; mudanças seguem sozinhas). */}
+      {!form && <button type="button" className="btn wide press" onClick={() => setForm(true)}>Convidar contactos <Icon n="people" s={18} /></button>}
+      <button type="button" className="btn quiet wide press" disabled={busy === 'link'} onClick={share}>{busy === 'link' ? 'A abrir…' : 'Partilhar link (WhatsApp, SMS)'} <Icon n="link" s={18} /></button>
       {form && (
         <form className="form" onSubmit={addOne} autoComplete="on">
-          <p className="s">O convite sai do teu calendário (iCloud ou Google) e entra direto no calendário da pessoa, com Aceitar e Recusar. Se mudares a hora, muda lá também.</p>
+          <p className="s">Como no iPhone: o convite sai do teu calendário e entra no da pessoa, que responde lá (vai, talvez, não vai). Se mudares a hora, muda lá também.</p>
           {canPick && <button type="button" className="btn quiet wide press" onClick={fromContacts}>Escolher dos contactos <Icon n="people" s={18} /></button>}
           {picks.length > 0 && <ul className="guests-picks">{picks.map((x) => <li key={x.email}><span>{x.name || x.email}</span><button type="button" className="tb quiet press" aria-label={`Tirar ${x.email}`} onClick={() => setPicks((p) => p.filter((y) => y !== x))}><Icon n="close" s={14} /></button></li>)}</ul>}
           <div className="two">
