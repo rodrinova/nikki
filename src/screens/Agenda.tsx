@@ -11,6 +11,7 @@ import { Icon } from '@/ui/Icon';
 import { store } from '@/lib/store';
 import { WEEKDAYS, addDays, monthKey, monthName, monthWeeks, nextMonth, parseDate, prevMonth, toDateStr, todayStr, weekOf, weekdayName } from '@/lib/dates';
 import { Hint } from './Home';
+import { GuestsBlock } from './Guests';
 import { isoWeekday, mapsLinks, nthOf, repeatLabel, type Repeat } from '@/lib/agenda';
 
 // Agenda (no início, não é módulo): a semana ou o mês com o texto pequenino de cada coisa (como no iPhone), a lista
@@ -203,6 +204,7 @@ export function EventSheet({ ev, day, init }: { ev?: EventRow; day: string; init
       <p className="s">{ev.all_day ? 'Dia inteiro' : `${hm(ev.starts_at)}${ev.ends_at ? `–${hm(ev.ends_at)}` : ''}`}{ev.repeat !== 'none' ? ` · ${repeatLabel(ev)}` : ''}</p>
       {ev.location && <button className="btn quiet wide press" onClick={() => openPlace(ev.location!)}>{ev.location} <Icon n="arrow" s={18} /></button>}
       <p className="s">Só quem o criou o pode mudar. Regras da casa.</p>
+      {ev.kind !== 'birthday' && <GuestsBlock ev={ev} />}
     </div>
   );
   return (
@@ -241,6 +243,7 @@ export function EventSheet({ ev, day, init }: { ev?: EventRow; day: string; init
         {err && <p className="err">{err}</p>}
         <button className="btn wide press">Guardar <Icon n="check" s={20} /></button>
       </form>
+      {ev && !bday && <GuestsBlock ev={ev} />}
       {ev && (ev.repeat !== 'none'
         ? <div className="actions" style={{ marginTop: 8 }}><button className="back press" onClick={() => remove(true)}>Apagar só neste dia</button><button className="back press" onClick={() => remove(false)}>Apagar todos</button></div>
         : <button className="back press" onClick={() => remove(false)}>Apagar</button>)}

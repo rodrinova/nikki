@@ -2578,3 +2578,41 @@ language sql security definer set search_path = '' as $$
 $$;
 revoke all on function nikki.nikki_seen(uuid) from public, anon;
 grant execute on function nikki.nikki_seen(uuid) to authenticated;
+
+-- Convidados de fora da casa: o link do evento (responder e juntar ao calendário) e os convites por e-mail, que o
+-- iCloud (ou o Google) de quem convida envia. invite_by: de que calendário saem os convites (o de quem convidou primeiro).
+alter table nikki.events add column if not exists invite_token text unique;
+alter table nikki.events add column if not exists invite_by uuid references nikki.profiles (id) on delete set null;
+alter table nikki.calendar_links add column if not exists address text;
+comment on column nikki.calendar_links.address is 'O e-mail da conta do calendário (de onde saem os convites).';
+create table if not exists nikki.event_guests (
+  id uuid primary key default gen_random_uuid(),
+  household_id uuid not null references nikki.households (id) on delete cascade,
+  event_id uuid not null references nikki.events (id) on delete cascade,
+  name text not null check (char_length(name) between 1 and 60),
+  email text check (email is null or char_length(email) <= 254),
+  via text not null default 'link' check (via in ('link', 'email')),
+  status text not null default 'pending' check (status in ('pending', 'yes', 'maybe', 'no')),
+  secret text not null default encode(extensions.gen_random_bytes(12), 'hex'),
+  invited_by uuid references nikki.profiles (id) on delete set null,
+  created_at timestamptz not null default now(),
+  responded_at timestamptz,
+  unique (event_id, email)
+);
+create index if not exists event_guests_event on nikki.event_guests (event_id);
+
+do $$
+begin
+  alter table nikki.event_guests enable row level security;
+  grant all on nikki.event_guests to service_role;
+  grant select, delete on nikki.event_guests to authenticated;
+  -- Vê (e tira) os convidados quem pode ver o evento (a regra dos eventos privados aplica-se pelo exists).
+  if not exists (select 1 from pg_policies where schemaname = 'nikki' and tablename = 'event_guests' and policyname = 'event_guests_read') then
+    create policy event_guests_read on nikki.event_guests for select to authenticated using (nikki.is_member(household_id) and exists (select 1 from nikki.events e where e.id = event_id));
+    create policy event_guests_del on nikki.event_guests for delete to authenticated using (nikki.is_member(household_id) and exists (select 1 from nikki.events e where e.id = event_id));
+  end if;
+  if exists (select 1 from pg_publication where pubname = 'supabase_realtime')
+     and not exists (select 1 from pg_publication_tables where pubname = 'supabase_realtime' and schemaname = 'nikki' and tablename = 'event_guests') then
+    alter publication supabase_realtime add table nikki.event_guests;
+  end if;
+end $$;
