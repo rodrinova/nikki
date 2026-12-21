@@ -61,6 +61,7 @@ const SalvagePartnerPage = later(() => import('@/screens/Salvage'), 'SalvagePart
 const SalvageLinkPage = later(() => import('@/screens/Salvage'), 'SalvageLinkPage');
 const HkLinkPage = later(() => import('@/screens/HkLink'), 'HkLinkPage');
 const JoinLinkPage = later(() => import('@/screens/JoinLink'), 'JoinLinkPage');
+const GuestInvitePage = later(() => import('@/screens/GuestInvite'), 'GuestInvitePage');
 // NIKKI 2 (protótipo à parte): só para quem administra a app e na demonstração.
 const MapScreen = later(() => import('@/screens/MapScreen'), 'MapScreen');
 const NikkiScreen = later(() => import('@/screens/Nikki'), 'NikkiScreen');
@@ -251,6 +252,10 @@ function Shell() {
   // Os links de entrada (quem faz o housekeeping, /h/; uma pessoa da casa, /e/): sem e-mail nem convite.
   if (pathname.startsWith('/h/') || pathname.startsWith('/e/')) return (
     <div className="app"><main className="screen"><Suspense fallback={<Loading page />}><Routes><Route path="/h/:token" element={<HkLinkPage />} /><Route path="/e/:token" element={<JoinLinkPage />} /></Routes></Suspense></main><SheetHost /></div>
+  );
+  // O convite de um evento para quem é de fora (/c/): sem conta, com ou sem sessão.
+  if (pathname.startsWith('/c/')) return (
+    <div className="app"><main className="screen"><Suspense fallback={<Loading page />}><Routes><Route path="/c/:token" element={<GuestInvitePage />} /></Routes></Suspense></main><SheetHost /></div>
   );
   if (pathname.startsWith('/s/') || pathname.startsWith('/p/')) return (
     <div className="app"><main className="screen"><Suspense fallback={<Loading page />}><Routes><Route path="/s/:token" element={<SalvageLinkPage />} /><Route path="/p/:code" element={<SalvageLinkPage />} /><Route path="/p/:code/:id" element={<SalvageLinkPage />} /></Routes></Suspense></main><SheetHost /></div>

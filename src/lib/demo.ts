@@ -65,7 +65,7 @@ function seed() {
     memberships: [{ household_id: H, profile_id: R, role: 'admin', joined_at: ago(210) }, { household_id: H, profile_id: I, role: 'member', joined_at: ago(209) }, { household_id: H, profile_id: M, role: 'staff', joined_at: ago(69) }],
     household_modules: [['contas', 210], ['compras', 210], ['agenda', 210], ['casa', 210], ['housekeeping', 70], ['garagem', 45], ['ginasio', 120], ['objetivos', 20], ['patrimonio', 120], ['eventos', 30]].map(([m, d]) => ({ household_id: H, module: m, enabled_at: ago(d as number), enabled_by: R })),
     share_ratios: [{ household_id: H, profile_a: R, profile_b: I, ratio_a: 0.5 }],
-    invites: [], tickets: [], goals: [], assets: [], asset_snapshots: [], holdings: [], holding_snapshots: [], portfolio_reviews: [], incomes: [], cars: [], car_logs: [], homes: [], bills: [], bill_payments: [], chores: [], chore_logs: [], todos: [], warranties: [], calendar_links: [], housekeeping: [], hk_tasks: [], hk_log: [], hk_messages: [], hk_paid: [], gym_fields: [], gym_prefs: [], gym_assessments: [],
+    invites: [], tickets: [], goals: [], assets: [], asset_snapshots: [], holdings: [], holding_snapshots: [], portfolio_reviews: [], incomes: [], cars: [], car_logs: [], homes: [], bills: [], bill_payments: [], chores: [], chore_logs: [], todos: [], warranties: [], calendar_links: [], event_guests: [], housekeeping: [], hk_tasks: [], hk_log: [], hk_messages: [], hk_paid: [], gym_fields: [], gym_prefs: [], gym_assessments: [],
     expenses: [], transfers: [], deadlines: [], shopping_items: [], events: [], xmas_gifts: [], gift_ideas: [], calendar_feeds: [],
     salvage_cars: [], salvage_logs: [], salvage_links: [], salvage_settings: [], receipt_items: [], expense_drafts: [], capture_tokens: [],
   };
@@ -330,6 +330,11 @@ function seed() {
     const o = Math.round((parseDate(first).getTime() - parseDate(today).getTime()) / 86_400_000);
     ev(o, '20:30', 'Jantar com amigos', null, false, { repeat: 'monthly', month_mode: 'nth', mins: 150, location: 'Taberna da Rua das Flores, Lisboa' }); }
   ev(12, '10:00', 'Padel', R, false, { location: 'Padel Campo Pequeno' });
+  // Um almoço de anos com convidados de fora: dois responderam pelo link, um por e-mail, um ainda não.
+  ev(9, '13:00', 'Almoço de anos do Carlos', null, false, { location: 'Casa do Pedro, Lisboa', mins: 150, invite_token: 'exemplo', invite_by: R });
+  { const e = db.events.at(-1)!.id;
+    ([['Carlos Matos', 'carlos@exemplo.pt', 'email', 'yes'], ['Joana', null, 'link', 'yes'], ['Tiago Reis', null, 'link', 'maybe'], ['Marta Lopes', 'marta@exemplo.pt', 'email', 'pending']] as const)
+      .forEach(([name, email, via, status]) => db.event_guests.push({ id: uid(), household_id: H, event_id: e, name, email, via, status, created_at: today })); }
   // Ginásio do Rodrigo (só ele vê): uma avaliação por mês, a gordura a descer e o músculo a subir.
   ([['weight', 'Peso', 'kg', false, 1], ['muscle', 'Massa muscular', 'kg', false, 2], ['bmi', 'IMC', '', false, 3], ['water', 'Água', '%', false, 4], ['fat', 'Gordura', '%', true, 5],
     ['physique', 'Avaliação física', '1–9', false, 6], ['bmr', 'Metabolismo basal', 'kcal', false, 7], ['bone', 'Massa óssea', 'kg', false, 8], ['meta_age', 'Idade metabólica', 'anos', true, 9],
@@ -826,6 +831,23 @@ export function createDemoClient(opts: { visit?: boolean } = {}) {
         if (name === 'calendar-link' && b.action === 'icloud') { db.calendar_links.push({ id: uid(), profile_id: me, household_id: b.household, provider: 'icloud', account_hint: `${String(b.apple_id)[0]}•••@${String(b.apple_id).split('@')[1] ?? 'icloud.com'}`, status: 'ok', last_sync_at: new Date().toISOString(), last_error: null, created_at: new Date().toISOString() }); return { data: { ok: true }, error: null }; }
         if (name === 'calendar-link' && b.action === 'google') { db.calendar_links.push({ id: uid(), profile_id: me, household_id: b.household, provider: 'google', account_hint: 'r•••@gmail.com', status: 'ok', last_sync_at: new Date().toISOString(), last_error: null, created_at: new Date().toISOString() }); return { data: { url: '#' }, error: null }; }
         if (name === 'calendar-feed' && b.action === 'add') { db.calendar_feeds = [{ id: uid(), profile_id: me, household_id: b.household, name: String(b.name ?? 'Calendário'), status: 'ok', last_sync_at: new Date().toISOString(), last_error: null, created_at: new Date().toISOString() }]; return { data: { ok: true, new: 0 }, error: null }; }
+        if (name === 'event-invite' && (b.action === 'peek' || b.action === 'rsvp')) {
+          const e = db.events.find((x) => x.invite_token === b.t);
+          if (!e) return { data: { gone: true }, error: null };
+          let me = b.g ? db.event_guests.find((x) => x.id === b.g) : undefined;
+          if (b.action === 'rsvp') {
+            if (!me) { me = { id: uid(), household_id: e.household_id, event_id: e.id, name: String(b.name || 'Convidado'), email: null, via: 'link', status: b.status, secret: 'k', created_at: new Date().toISOString() }; db.event_guests.push(me); }
+            else me.status = b.status;
+          }
+          return { data: { event: { title: e.title, starts_at: e.starts_at, ends_at: e.ends_at, all_day: e.all_day, location: e.location }, host: 'Rodrigo', going: db.event_guests.filter((x) => x.event_id === e.id && x.status === 'yes').length, me: me ? { name: me.name, status: me.status } : null, g: me?.id ?? null, k: me ? 'k' : null }, error: null };
+        }
+        if (name === 'event-invite' && b.action === 'link') return { data: { url: `${location.origin}${location.pathname}#/c/exemplo` }, error: null };
+        if (name === 'event-invite' && b.action === 'email') {
+          const list = (b.guests as { name?: string; email: string }[]) ?? [];
+          for (const g of list) if (!db.event_guests.some((x) => x.event_id === b.event_id && x.email === g.email)) db.event_guests.push({ id: uid(), household_id: b.household, event_id: b.event_id, name: g.name || g.email.split('@')[0], email: g.email, via: 'email', status: 'pending', created_at: new Date().toISOString() });
+          return { data: { ok: true, sent: list.length }, error: null };
+        }
+        if (name === 'event-invite' && b.action === 'remove') { db.event_guests = db.event_guests.filter((x) => x.id !== b.guest); return { data: { ok: true }, error: null }; }
         if (name === 'calendar-feed' && b.action === 'remove') { db.calendar_feeds = []; return { data: { ok: true }, error: null }; }
         if (name === 'calendar-link' && b.action === 'unlink') { db.calendar_links = db.calendar_links.filter((l) => !(l.profile_id === me && l.provider === b.provider)); return { data: { ok: true }, error: null }; }
         if (name === 'grocery-advice') return { data: { tips: [

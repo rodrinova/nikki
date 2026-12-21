@@ -6,6 +6,9 @@ import {
   open, seal, visibleTo, type SyncEvent,
 } from '../../../src/lib/calsync.ts';
 import { REPORT_ALL, changes, nikkiId, parseEvent, parseMultistatus } from '../../../src/lib/icspull.ts';
+import { PROPFIND_ADDRESS, addressFrom, attendeesOf, inviteText, toPartstat, type GuestStatus } from '../../../src/lib/invite.ts';
+
+export const APP = (Deno.env.get('APP_URL') ?? 'https://rodrinova.github.io/nikki').replace(/\/$/, '');
 
 export const admin = createClient(Deno.env.get('SUPABASE_URL')!, Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!, { db: { schema: 'nikki' }, auth: { persistSession: false } });
 // A chave que encripta os acessos guardados (32 bytes em base64): o segredo CALENDAR_KEY, se existir; senão, a da
@@ -31,7 +34,8 @@ export async function caller(req: Request, household: string): Promise<string | 
   return m ? uid : null;
 }
 
-export interface Link { id: string; profile_id: string; household_id: string; provider: 'icloud' | 'google'; calendar_ref: string; secret_enc: string }
+export interface Link { id: string; profile_id: string; household_id: string; provider: 'icloud' | 'google'; calendar_ref: string; secret_enc: string; address?: string | null }
+export const LINK_COLS = 'id, profile_id, household_id, provider, calendar_ref, secret_enc, address';
 
 // ───────────── iCloud ─────────────
 
@@ -70,6 +74,28 @@ export async function icloudConnect(appleId: string, appPassword: string): Promi
   throw new Error(`O iCloud não deixou a NIKKI criar o calendário (${last}). No iPhone: Calendário → Calendários → Adicionar calendário → «NIKKI» (na conta iCloud), e volta a ligar aqui.`);
 }
 
+/** O e-mail da conta iCloud (de onde saem os convites): o calendar-user-address-set. Fica guardado na ligação. */
+async function icloudAddress(link: Link, u: string, auth: string): Promise<string> {
+  if (link.address) return link.address;
+  const r1 = await dav(CALDAV_ROOT, 'PROPFIND', auth, PROPFIND_PRINCIPAL);
+  const principal = hrefIn(await r1.text(), 'current-user-principal');
+  let addr: string | null = null;
+  if (principal) { const r2 = await dav(absolute(principal, CALDAV_ROOT), 'PROPFIND', auth, PROPFIND_ADDRESS); addr = addressFrom(await r2.text(), u); }
+  addr = addr ?? u.toLowerCase();
+  await admin.from('calendar_links').update({ address: addr }).eq('id', link.id);
+  link.address = addr;
+  return addr;
+}
+
+interface GuestRow { email: string; name: string; status: GuestStatus }
+/** Os convidados por e-mail de um evento, se esta ligação é a de quem convida. */
+async function guestsFor(link: Link, e: SyncEvent & { invite_by?: string | null; invite_token?: string | null }): Promise<GuestRow[]> {
+  if (!e.invite_by || e.invite_by !== link.profile_id) return [];
+  const { data } = await admin.from('event_guests').select('email, name, status').eq('event_id', e.id).eq('via', 'email').not('email', 'is', null);
+  return (data ?? []) as GuestRow[];
+}
+const seq = () => Math.floor(Date.now() / 1000) - 1_700_000_000; // cresce a cada envio
+
 // ───────────── Google ─────────────
 
 export async function googleToken(refresh: string): Promise<string> {
@@ -99,7 +125,16 @@ export async function syncOne(link: Link, e: SyncEvent | null, eventId: string, 
     // O endereço onde está no iCloud: o que ficou registado (os que nasceram no iPhone têm o nome que o iPhone deu).
     const { data: seen } = await admin.from('calendar_seen').select('href').eq('link_id', link.id).eq('event_id', eventId).maybeSingle();
     const url = seen?.href ? absolute(seen.href, link.calendar_ref) : caldavPath(link.calendar_ref, eventId), auth = basic(u, p);
-    const r = show ? await dav(url, 'PUT', auth, caldavBody(e!), '0', 'text/calendar; charset=utf-8') : await dav(url, 'DELETE', auth);
+    let body = show ? caldavBody(e!) : '';
+    const guests = show ? await guestsFor(link, e!) : [];
+    if (guests.length) {
+      const ex = e as SyncEvent & { invite_token?: string | null };
+      const { data: who } = await admin.from('profiles').select('name').eq('id', link.profile_id).maybeSingle();
+      body = caldavBody({ ...e!, organizer: { email: await icloudAddress(link, u, auth), name: (who?.name as string | undefined) ?? undefined },
+        attendees: guests.map((g) => ({ email: g.email, name: g.name, partstat: toPartstat(g.status) })), sequence: seq(),
+        description: ex.invite_token ? inviteText(`${APP}/c/${ex.invite_token}`) : null });
+    }
+    const r = show ? await dav(url, 'PUT', auth, body, '0', 'text/calendar; charset=utf-8') : await dav(url, 'DELETE', auth);
     if (!r.ok && !(r.status === 404 && !show)) throw new Error(`iCloud ${r.status}`);
     // Fica registado o que lá está (e a etag), para a volta saber o que mudou no iPhone.
     if (show) await admin.from('calendar_seen').upsert({ link_id: link.id, event_id: eventId, href: new URL(url).pathname, etag: r.headers.get('etag') }, { onConflict: 'link_id,event_id' });
@@ -109,18 +144,32 @@ export async function syncOne(link: Link, e: SyncEvent | null, eventId: string, 
   const token = cache.get(link.id) ?? (await googleToken(secret));
   cache.set(link.id, token);
   const cal = encodeURIComponent(link.calendar_ref), gid = googleId(eventId);
-  if (!show) { const r = await gapi(token, `/calendars/${cal}/events/${gid}`, 'DELETE'); if (!r.ok && r.status !== 404 && r.status !== 410) throw new Error(`Google ${r.status}`); return; }
-  const body = googleEvent(e!);
-  let r = await gapi(token, `/calendars/${cal}/events/${gid}`, 'PUT', body);
-  if (r.status === 404) r = await gapi(token, `/calendars/${cal}/events`, 'POST', body);
+  // sendUpdates=all: o Google envia (ou atualiza, ou cancela) os convites aos convidados, se os houver.
+  if (!show) { const r = await gapi(token, `/calendars/${cal}/events/${gid}?sendUpdates=all`, 'DELETE'); if (!r.ok && r.status !== 404 && r.status !== 410) throw new Error(`Google ${r.status}`); return; }
+  const guests = await guestsFor(link, e!), ex = e as SyncEvent & { invite_token?: string | null };
+  const body: Record<string, unknown> = googleEvent(e!);
+  if (guests.length) {
+    body.attendees = guests.map((g) => ({ email: g.email, displayName: g.name, responseStatus: ({ yes: 'accepted', maybe: 'tentative', no: 'declined', pending: 'needsAction' } as const)[g.status] }));
+    if (ex.invite_token) body.description = inviteText(`${APP}/c/${ex.invite_token}`);
+  }
+  let r = await gapi(token, `/calendars/${cal}/events/${gid}?sendUpdates=all`, 'PUT', body);
+  if (r.status === 404) r = await gapi(token, `/calendars/${cal}/events?sendUpdates=all`, 'POST', body);
   if (!r.ok) throw new Error(`Google ${r.status}`);
 }
 
-export const COLS = 'id, household_id, title, starts_at, ends_at, all_day, location, repeat, weekdays, month_mode, until_on, skip_dates, owner_id, private, created_by, ext_uid';
+/**
+ * O iCloud recusa (412) um evento cujo UID já está noutro calendário da mesma conta: os que entram na NIKKI por um
+ * calendário subscrito (o do trabalho) já estão no iPhone. Esses saltam-se, e os outros seguem.
+ */
+async function skipTaken(run: () => Promise<void>): Promise<boolean> {
+  try { await run(); return true; } catch (err) { if (/iCloud 412/.test(String((err as Error).message))) return false; throw err; }
+}
+
+export const COLS = 'id, household_id, title, starts_at, ends_at, all_day, location, repeat, weekdays, month_mode, until_on, skip_dates, owner_id, private, created_by, ext_uid, invite_by, invite_token';
 
 /** Sincroniza um evento (ou todos, sem eventId) para as ligações de uma casa (ou só uma ligação). */
 export async function syncHousehold(household: string, eventId?: string, onlyLink?: string) {
-  let q = admin.from('calendar_links').select('id, profile_id, household_id, provider, calendar_ref, secret_enc').eq('household_id', household);
+  let q = admin.from('calendar_links').select(LINK_COLS).eq('household_id', household);
   if (onlyLink) q = q.eq('id', onlyLink);
   const { data: links } = await q;
   if (!links?.length) return { links: 0 };
@@ -131,7 +180,7 @@ export async function syncHousehold(household: string, eventId?: string, onlyLin
   const ids = eventId ? [eventId] : (evs ?? []).map((e) => e.id);
   for (const link of links as Link[]) {
     try {
-      for (const id of ids) await syncOne(link, ((evs ?? []).find((e) => e.id === id) as SyncEvent | undefined) ?? null, id, cache);
+      for (const id of ids) await skipTaken(() => syncOne(link, ((evs ?? []).find((e) => e.id === id) as SyncEvent | undefined) ?? null, id, cache));
       await admin.from('calendar_links').update({ status: 'ok', last_error: null, last_sync_at: new Date().toISOString() }).eq('id', link.id);
     } catch (err) {
       await admin.from('calendar_links').update({ status: 'error', last_error: String((err as Error).message).slice(0, 200) }).eq('id', link.id);
@@ -177,6 +226,8 @@ export async function pullLink(link: Link) {
       there.add(ev.id);
       const s = seen.get(ev.id);
       if (s && s.etag && it.etag && s.etag === it.etag) continue; // igual ao que a NIKKI lá pôs
+      // As respostas dos convidados (Aceitar/Recusar no calendário deles) chegam ao evento de quem convidou.
+      if ((ev as { invite_by?: string | null }).invite_by === link.profile_id) await takeReplies(ev.id, attendeesOf(it.ics));
       const diff = changes(ev as unknown as Record<string, unknown>, pe);
       if (Object.keys(diff).length) { await admin.from('events').update(diff).eq('id', ev.id); stats.changed++; touched.push(ev.id); }
       await admin.from('calendar_seen').upsert({ link_id: link.id, event_id: ev.id, href, etag: it.etag }, { onConflict: 'link_id,event_id' });
@@ -205,13 +256,23 @@ export async function pullLink(link: Link) {
   for (const id of touched) await syncHousehold(link.household_id, id);
   // O que é para esta pessoa e ainda não está no iPhone dela (ligação nova, ou um envio que falhou).
   const cache = new Map<string, string>();
-  for (const e of events) if (visibleTo(e, link.profile_id) && !there.has(e.id) && !touched.includes(e.id)) { await syncOne(link, e, e.id, cache); stats.pushed++; }
+  for (const e of events) if (visibleTo(e, link.profile_id) && !there.has(e.id) && !touched.includes(e.id)) { if (await skipTaken(() => syncOne(link, e, e.id, cache))) stats.pushed++; }
   return stats;
+}
+
+/** Guarda as respostas que vieram do calendário (só as que mudaram; «sem resposta» não apaga uma resposta dada pelo link). */
+async function takeReplies(eventId: string, list: { email: string; status: GuestStatus }[]) {
+  if (!list.length) return;
+  const { data } = await admin.from('event_guests').select('id, email, status').eq('event_id', eventId).eq('via', 'email');
+  for (const g of (data ?? []) as { id: string; email: string; status: GuestStatus }[]) {
+    const a = list.find((x) => x.email === g.email.toLowerCase());
+    if (a && a.status !== 'pending' && a.status !== g.status) await admin.from('event_guests').update({ status: a.status, responded_at: new Date().toISOString() }).eq('id', g.id);
+  }
 }
 
 /** Traz o que mudou no iPhone de todas as ligações ao iCloud (de uma casa, ou de todas). */
 export async function pullAll(household?: string) {
-  let q = admin.from('calendar_links').select('id, profile_id, household_id, provider, calendar_ref, secret_enc').eq('provider', 'icloud');
+  let q = admin.from('calendar_links').select(LINK_COLS).eq('provider', 'icloud');
   if (household) q = q.eq('household_id', household);
   const { data: links } = await q;
   const out: Record<string, unknown> = {};
