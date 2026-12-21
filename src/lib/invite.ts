@@ -22,6 +22,14 @@ export function fromPartstat(p: string | undefined | null): GuestStatus {
 export const validEmail = (s: string) => /^[^\s@<>"(),;:]+@[^\s@<>"(),;:]+\.[a-z]{2,}$/i.test(s.trim());
 export const normEmail = (s: string) => s.trim().toLowerCase();
 
+/** Um e-mail do iCloud (o Apple ID de quem tem iPhone): o convite entra direto no Calendário, sem passar pelo correio. */
+export const isApple = (email: string) => /@(icloud|me|mac)\.com$/i.test(email.trim());
+/** De vários e-mails de um contacto, o melhor para o convite: o do iCloud, se houver; senão, o primeiro válido. */
+export function bestEmail(list: string[] | undefined | null): string | null {
+  const ok = (list ?? []).map((m) => m.trim()).filter(validEmail);
+  return ok.find(isApple) ?? ok[0] ?? null;
+}
+
 /** Os convidados de um .ics (depois de responderem no calendário deles, o iCloud muda o PARTSTAT). */
 export function attendeesOf(ics: string): { email: string; status: GuestStatus }[] {
   const lines = ics.replace(/\r\n[ \t]/g, '').replace(/\n[ \t]/g, '').split(/\r?\n/);
